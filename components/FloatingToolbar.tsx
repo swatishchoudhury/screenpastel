@@ -8,20 +8,35 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { EditorState } from "../lib/types";
 
+export type AngleReadout = "rotation" | "tilt" | "roll";
+
 interface FloatingToolbarProps {
   state: EditorState;
+  readout: AngleReadout | "scale" | null;
   commit: (update: EditorState | ((prev: EditorState) => EditorState)) => void;
   setShowCropTool: (show: boolean) => void;
 }
 
 export function FloatingToolbar({
   state,
+  readout,
   commit,
   setShowCropTool,
 }: FloatingToolbarProps) {
   if (!state.image) return null;
   return (
     <div className="absolute top-4 md:top-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-0.5 sm:gap-1 bg-background/80 backdrop-blur-md px-2 sm:px-3 py-1.5 rounded-full border border-border/50 shadow-lg select-none pointer-events-auto">
+      {readout && (
+        <output className="pointer-events-none absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap rounded-full border bg-background/95 px-3 py-1 text-xs tabular-nums text-foreground shadow-sm">
+          {readout === "scale"
+            ? `Scale ${Math.round(state.scale * 100)}%`
+            : readout === "tilt"
+              ? `Pitch ${state.rotateX}° · Yaw ${state.rotateY}°`
+              : readout === "roll"
+                ? `Roll ${state.rotateZ}°`
+                : `Rotation ${state.rotation}°`}
+        </output>
+      )}
       <Button
         variant="ghost"
         size="sm"

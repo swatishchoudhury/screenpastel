@@ -25,8 +25,7 @@ export function useHistory(initial: EditorState) {
   const setState = useCallback((update: React.SetStateAction<EditorState>) => {
     setHist((prev) => ({
       ...prev,
-      current:
-        typeof update === "function" ? (update as any)(prev.current) : update,
+      current: typeof update === "function" ? update(prev.current) : update,
     }));
   }, []);
 

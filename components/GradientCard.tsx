@@ -19,6 +19,7 @@ export default function GradientCard({
   return (
     <div className="relative group/theme flex flex-col items-center gap-1 md:gap-1.5">
       <button
+        type="button"
         onClick={onSelect}
         className="w-full flex flex-col items-center gap-1 md:gap-1.5 group"
       >

@@ -44,7 +44,7 @@ export function parseGradient(value: string): GradientConfig {
 
     // First part is the angle
     const direction = parseInt(parts[0].replace("deg", ""), 10);
-    if (isNaN(direction)) return defaults;
+    if (Number.isNaN(direction)) return defaults;
 
     // Remaining parts are color stops
     const stops: GradientStop[] = [];
@@ -98,4 +98,3 @@ export function buildGradient(config: GradientConfig): string {
     .join(", ");
   return `linear-gradient(${direction}deg, ${colorStops})`;
 }
-
