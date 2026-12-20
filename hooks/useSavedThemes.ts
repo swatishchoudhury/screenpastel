@@ -5,7 +5,12 @@ import type { GradientStop, Theme } from "@/lib/types";
 const STORAGE_KEY = "savedThemes";
 const OLD_STORAGE_KEY = "customThemes";
 
-function migrateOldTheme(old: any): Theme {
+type LegacyTheme = Partial<Pick<Theme, "id" | "name" | "direction">> & {
+  color1?: string;
+  color2?: string;
+};
+
+function migrateOldTheme(old: LegacyTheme): Theme {
   const stops: GradientStop[] = [
     { id: nanoid(), position: 0, color: old.color1 || "#ffffff", opacity: 100 },
     {
@@ -19,13 +24,13 @@ function migrateOldTheme(old: any): Theme {
   return {
     id: old.id || nanoid(),
     name: old.name || "Untitled",
-    direction: old.direction || 135,
+    direction: old.direction ?? 135,
     stops,
   };
 }
 
-function isNewFormat(theme: any): boolean {
-  return Array.isArray(theme.stops);
+function isNewFormat(theme: LegacyTheme | Theme): theme is Theme {
+  return "stops" in theme && Array.isArray(theme.stops);
 }
 
 function loadFromStorage(): Theme[] {
@@ -34,7 +39,7 @@ function loadFromStorage(): Theme[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.map((t: any) =>
+        return parsed.map((t: LegacyTheme | Theme) =>
           isNewFormat(t) ? t : migrateOldTheme(t),
         );
       }

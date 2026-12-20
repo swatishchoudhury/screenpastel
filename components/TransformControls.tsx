@@ -1,15 +1,11 @@
 "use client";
-import { ChevronDown, Crop, FlipHorizontal, FlipVertical } from "lucide-react";
+import { Crop, FlipHorizontal, FlipVertical } from "lucide-react";
 import type React from "react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Label } from "@/components/ui/label";
+import { MAX_ARTWORK_SCALE, MIN_ARTWORK_SCALE } from "../lib/canvas";
 import type { EditorState } from "../lib/types";
+import { CanvasSizeControls } from "./CanvasSizeControls";
+import type { AngleReadout } from "./FloatingToolbar";
 import Slider from "./Slider";
 
 const PRESETS = [
@@ -51,27 +47,28 @@ const PRESETS = [
   },
 ];
 
-const aspectRatios = [
-  { label: "Auto", value: "auto" },
-  { label: "1:1 (Square)", value: "1:1" },
-  { label: "4:3 (Classic)", value: "4:3" },
-  { label: "16:9 (Widescreen)", value: "16:9" },
-  { label: "9:16 (Vertical)", value: "9:16" },
-];
+const LAPTOP_PRESETS = PRESETS.map(({ name, values }) => ({
+  name,
+  values: { ...values, rotateX: -Math.abs(values.rotateX) },
+}));
 
 export default function TransformControls({
   state,
   setState,
   commit,
   onCropClick,
+  onAngleStart,
   isCropDisabled,
 }: {
   state: EditorState;
   setState: React.Dispatch<React.SetStateAction<EditorState>>;
   commit: (update: EditorState | ((prev: EditorState) => EditorState)) => void;
   onCropClick: () => void;
+  onAngleStart: (angle: AngleReadout) => void;
   isCropDisabled: boolean;
 }) {
+  const presets =
+    state.frame.type === "device-macbook" ? LAPTOP_PRESETS : PRESETS;
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -113,35 +110,12 @@ export default function TransformControls({
               <FlipVertical className="w-3.5 h-3.5" />
             </Button>
           </div>
-          <div className="space-y-2">
-            <Label className="text-xs text-muted-foreground">
-              Aspect Ratio
-            </Label>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  className="w-full justify-between bg-secondary/50 backdrop-blur-sm border-border/50 hover:bg-accent/80"
-                >
-                  {aspectRatios.find((r) => r.value === state.aspectRatio)
-                    ?.label || "Auto"}
-                  <ChevronDown className="w-4 h-4 ml-auto opacity-50" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-[180px]">
-                {aspectRatios.map((ratio) => (
-                  <DropdownMenuItem
-                    key={ratio.value}
-                    onClick={() =>
-                      commit((prev) => ({ ...prev, aspectRatio: ratio.value }))
-                    }
-                  >
-                    {ratio.label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <CanvasSizeControls
+            size={state.canvasSize}
+            onChange={(canvasSize) =>
+              commit((prev) => ({ ...prev, canvasSize }))
+            }
+          />
           <Slider
             label="Scale"
             value={Number(state.scale.toFixed(2))}
@@ -149,8 +123,8 @@ export default function TransformControls({
               setState((prev) => ({ ...prev, scale: v }))
             }
             onCommit={(v: number) => commit((prev) => ({ ...prev, scale: v }))}
-            min={0.5}
-            max={1.5}
+            min={MIN_ARTWORK_SCALE}
+            max={MAX_ARTWORK_SCALE}
             step={0.01}
             snapPoints={[0.5, 0.75, 1, 1.25, 1.5]}
             snapThreshold={0.015}
@@ -180,7 +154,7 @@ export default function TransformControls({
         <div className="grid grid-cols-1 gap-4 pt-2">
           <Slider
             label="Position X"
-            value={state.positionX}
+            value={Math.round(state.positionX)}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, positionX: v }))
             }
@@ -195,7 +169,7 @@ export default function TransformControls({
           />
           <Slider
             label="Position Y"
-            value={state.positionY}
+            value={Math.round(state.positionY)}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, positionY: v }))
             }
@@ -210,6 +184,7 @@ export default function TransformControls({
           />
           <Slider
             label="Rotation"
+            onDragStart={() => onAngleStart("rotation")}
             value={state.rotation}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, rotation: v }))
@@ -252,17 +227,17 @@ export default function TransformControls({
         </div>
 
         <div className="grid grid-cols-3 gap-1.5 pt-1">
-          {PRESETS.map((preset) => (
+          {presets.map((preset) => (
             <button
               key={preset.name}
-              onClick={() => commit((prev) => ({ ...prev, ...preset.values }))}
-              className={`group relative flex flex-col items-center p-1.5 rounded-lg border transition-all hover:bg-accent/50 ${
+              type="button"
+              aria-pressed={
                 state.rotateX === preset.values.rotateX &&
                 state.rotateY === preset.values.rotateY &&
                 state.rotateZ === preset.values.rotateZ
-                  ? "bg-accent border-primary/50 ring-1 ring-primary/20"
-                  : "bg-secondary/30 border-border/50 hover:border-border"
-              }`}
+              }
+              onClick={() => commit((prev) => ({ ...prev, ...preset.values }))}
+              className="group relative flex flex-col items-center p-1.5 rounded-lg border border-border/50 transition-colors bg-secondary/30 hover:bg-accent/50 hover:border-border aria-pressed:bg-accent aria-pressed:border-primary/50 aria-pressed:ring-1 aria-pressed:ring-primary/20"
               title={preset.name}
             >
               <div
@@ -287,6 +262,7 @@ export default function TransformControls({
         <div className="grid grid-cols-1 gap-4 pt-2">
           <Slider
             label="Rotate X"
+            onDragStart={() => onAngleStart("tilt")}
             value={Math.round(state.rotateX)}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, rotateX: v }))
@@ -302,6 +278,7 @@ export default function TransformControls({
           />
           <Slider
             label="Rotate Y"
+            onDragStart={() => onAngleStart("tilt")}
             value={Math.round(state.rotateY)}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, rotateY: v }))
@@ -317,6 +294,7 @@ export default function TransformControls({
           />
           <Slider
             label="Rotate Z"
+            onDragStart={() => onAngleStart("roll")}
             value={Math.round(state.rotateZ)}
             onChange={(v: number) =>
               setState((prev) => ({ ...prev, rotateZ: v }))

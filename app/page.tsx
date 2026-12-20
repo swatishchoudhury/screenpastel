@@ -14,12 +14,14 @@ import {
   PanelTop,
   Plus,
   Redo2,
+  Replace,
+  RotateCcw,
   Trash2,
   Undo2,
   Upload,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,21 +36,62 @@ import About from "../components/About";
 import BackgroundControls from "../components/BackgroundControls";
 import BorderControls from "../components/BorderControls";
 import CropTool from "../components/CropTool";
-import { FloatingToolbar } from "../components/FloatingToolbar";
+import {
+  type AngleReadout,
+  FloatingToolbar,
+} from "../components/FloatingToolbar";
 import ShadowControls from "../components/ShadowControls";
 import TransformControls from "../components/TransformControls";
 import WindowControls from "../components/WindowControls";
 import WindowStackComponent from "../components/WindowStackComponent";
+import { DEFAULT_CANVAS, previewSize, scaleByDistance } from "../lib/canvas";
+import { CHECKERBOARD_STYLE } from "../lib/checkerboard";
 import { BACKGROUNDS, FRAMES } from "../lib/data";
 import {
   copyImage as copyImageUtil,
   exportImage as exportImageUtil,
 } from "../lib/imageExporter";
-import { CHECKERBOARD_STYLE } from "../lib/checkerboard";
+import { DEFAULT_HINGE } from "../lib/laptopGeometry";
+import { prepareScreenshot, type Screenshot } from "../lib/screenshot";
 import type { EditorState } from "../lib/types";
 import { useHistory } from "../lib/useHistory";
 
 type TabType = "background" | "styling" | "shadow" | "border" | "window";
+
+type CanvasGesture =
+  | { kind: "drag"; pointerId: number; x: number; y: number; zoom: number }
+  | {
+      kind: "scale";
+      pointerId: number;
+      centerX: number;
+      centerY: number;
+      initialScale: number;
+      initialDistance: number;
+    }
+  | {
+      kind: "rotation";
+      pointerId: number;
+      centerX: number;
+      centerY: number;
+      initialAngle: number;
+      initialRotation: number;
+    }
+  | {
+      kind: "tilt";
+      pointerId: number;
+      x: number;
+      y: number;
+      initialRotateX: number;
+      initialRotateY: number;
+    }
+  | { kind: "pinch"; initialScale: number; initialDistance: number };
+
+type TouchPoint = { x: number; y: number };
+
+function touchDistance(points: Map<number, TouchPoint>) {
+  const [a, b] = points.values();
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 const INITIAL_STATE: EditorState = {
   image: null,
@@ -82,6 +125,14 @@ const INITIAL_STATE: EditorState = {
     effect: "default",
   },
   frameDarkMode: true,
+  deviceFinish: "graphite",
+  deviceOrientation: "portrait",
+  ...DEFAULT_HINGE,
+  laptopTiltTarget: "keyboard",
+  reflectionStrength: 35,
+  reflectionAngle: 120,
+  reflectionPosition: 32,
+  framing: { fit: "fit", x: 50, y: 50, zoom: 100 },
   gradient: {
     direction: 135,
     stops: [
@@ -95,7 +146,8 @@ const INITIAL_STATE: EditorState = {
   backgroundBlur: 0,
   positionX: 0,
   positionY: 0,
-  aspectRatio: "auto",
+  canvasSize: DEFAULT_CANVAS,
+  artworkFitSize: null,
   flipX: false,
   flipY: false,
   perspective: 1000,
@@ -104,26 +156,18 @@ const INITIAL_STATE: EditorState = {
   rotateZ: 0,
 };
 
-const mergeStateWithNewImage = (
-  currentState: EditorState,
-  newImage: string | null,
-): EditorState => {
+function withScreenshot(
+  state: EditorState,
+  image: Screenshot | null,
+): EditorState {
   return {
-    ...currentState,
-    image: newImage,
-    scale: INITIAL_STATE.scale,
-    rotation: INITIAL_STATE.rotation,
-    positionX: INITIAL_STATE.positionX,
-    positionY: INITIAL_STATE.positionY,
-    aspectRatio: INITIAL_STATE.aspectRatio,
-    flipX: INITIAL_STATE.flipX,
-    flipY: INITIAL_STATE.flipY,
-    perspective: INITIAL_STATE.perspective,
-    rotateX: INITIAL_STATE.rotateX,
-    rotateY: INITIAL_STATE.rotateY,
-    rotateZ: INITIAL_STATE.rotateZ,
+    ...state,
+    image,
+    originalImage: image?.src ?? null,
+    cropRegion: null,
+    artworkFitSize: state.artworkFitSize ?? state.canvasSize,
   };
-};
+}
 
 export default function ScreenshotEditor() {
   const [activeTab, setActiveTab] = useState<TabType | null>("background");
@@ -140,18 +184,19 @@ export default function ScreenshotEditor() {
   const [copyMessage, setCopyMessage] = useState<string>("");
   const [isCopying, setIsCopying] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [showCropTool, setShowCropTool] = useState(false);
 
-  const [canvasZoom, _setCanvasZoom] = useState(1);
-  const canvasZoomRef = useRef(1);
-  const setCanvasZoom = (val: number | ((prev: number) => number)) => {
-    _setCanvasZoom((prev) => {
-      const next = typeof val === "function" ? val(prev) : val;
-      canvasZoomRef.current = next;
-      return next;
-    });
-  };
+  const [canvasZoom, setCanvasZoom] = useState(1);
+  const manualZoomRef = useRef(false);
+  const updateManualZoom = useCallback(
+    (updater: number | ((z: number) => number)) => {
+      manualZoomRef.current = true;
+      setCanvasZoom(updater);
+    },
+    [],
+  );
 
   const {
     state,
@@ -164,63 +209,9 @@ export default function ScreenshotEditor() {
     resetHistory,
   } = useHistory(INITIAL_STATE);
 
-  useEffect(() => {
-    if (!state.aspectRatio || state.aspectRatio === "auto") {
-      setCanvasZoom(1);
-      return;
-    }
-
-    const match = state.aspectRatio.match(/(\d+):(\d+)/);
-    if (!match) return;
-
-    const [_, wStr, hStr] = match;
-    const wRatio = parseFloat(wStr);
-    const hRatio = parseFloat(hStr);
-
-    const baseWidth = 800;
-    const baseHeight = baseWidth * (hRatio / wRatio);
-
-    const isMobile = window.innerWidth < 768;
-    const availableWidth = isMobile
-      ? window.innerWidth - 32
-      : window.innerWidth - 372;
-    const availableHeight = window.innerHeight - 120;
-
-    const zoomX = availableWidth / baseWidth;
-    const zoomY = availableHeight / baseHeight;
-
-    const targetZoom = Math.min(zoomX, zoomY, 1) * (isMobile ? 0.9 : 0.95);
-
-    setCanvasZoom(Math.round(targetZoom * 100) / 100);
-  }, [state.aspectRatio]);
-
-  const isDragging = useRef(false);
-  const dragStart = useRef({ x: 0, y: 0 });
-  const dragInitialState = useRef<EditorState | null>(null);
-  const isScaling = useRef(false);
-  const scaleStart = useRef({
-    centerX: 0,
-    centerY: 0,
-    initialDistance: 0,
-    initialScale: 1,
-  });
-  const scaleInitialState = useRef<EditorState | null>(null);
-  const isRotating = useRef(false);
-  const rotateStart = useRef({
-    centerX: 0,
-    centerY: 0,
-    initialAngle: 0,
-    initialRotation: 0,
-  });
-  const rotateInitialState = useRef<EditorState | null>(null);
-  const is3DRotating = useRef(false);
-  const rotate3DStart = useRef({
-    x: 0,
-    y: 0,
-    initialRotateX: 0,
-    initialRotateY: 0,
-  });
-  const rotate3DInitialState = useRef<EditorState | null>(null);
+  const gesture = useRef<CanvasGesture | null>(null);
+  const touches = useRef(new Map<number, TouchPoint>());
+  const [readout, setReadout] = useState<AngleReadout | "scale" | null>(null);
   const [showGuides, setShowGuides] = useState({ x: false, y: false });
 
   const DRAG_SNAP_THRESHOLD = 6;
@@ -228,15 +219,45 @@ export default function ScreenshotEditor() {
     0, 45, 90, 135, 180, 270, 360, -45, -90, -135, -180, -270, -360,
   ];
   const ROTATION_SNAP_THRESHOLD = 3;
-  const [snappedAngle, setSnappedAngle] = useState<number | null>(null);
   const [showHandles, setShowHandles] = useState(false);
   const handleTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Capture both touches before a screen pan or handle can consume the second one.
+  const trackTouch = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") return;
+    const points = touches.current;
+    if (e.isPrimary) points.clear();
+    if (points.size >= 2) return;
+    points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (points.size !== 2) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    gesture.current = {
+      kind: "pinch",
+      initialDistance: touchDistance(points),
+      initialScale: state.scale,
+    };
+    for (const id of points.keys()) e.currentTarget.setPointerCapture(id);
+    setShowGuides({ x: false, y: false });
+    setShowHandles(false);
+    setReadout("scale");
+  };
+
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
-      if (isDragging.current) {
-        let newX = (e.clientX - dragStart.current.x) / canvasZoomRef.current;
-        let newY = (e.clientY - dragStart.current.y) / canvasZoomRef.current;
+      const point = touches.current.get(e.pointerId);
+      if (point) {
+        point.x = e.clientX;
+        point.y = e.clientY;
+      }
+      const active = gesture.current;
+      if (!active) return;
+      if (active.kind === "pinch" ? !point : active.pointerId !== e.pointerId)
+        return;
+      if (active.kind === "drag") {
+        let newX = (e.clientX - active.x) / active.zoom;
+        let newY = (e.clientY - active.y) / active.zoom;
         const snappedX = Math.abs(newX) <= DRAG_SNAP_THRESHOLD;
         const snappedY = Math.abs(newY) <= DRAG_SNAP_THRESHOLD;
         if (snappedX) newX = 0;
@@ -247,55 +268,48 @@ export default function ScreenshotEditor() {
           positionX: newX,
           positionY: newY,
         }));
-      } else if (isScaling.current) {
-        const { centerX, centerY, initialDistance, initialScale } =
-          scaleStart.current;
-        if (initialDistance === 0) return;
-        const dx = e.clientX - centerX;
-        const dy = e.clientY - centerY;
-        const currentDistance = Math.sqrt(dx * dx + dy * dy);
-        const newScale = Math.max(
-          0.1,
-          Math.min(3, initialScale * (currentDistance / initialDistance)),
+      } else if (active.kind === "pinch" || active.kind === "scale") {
+        const distance =
+          active.kind === "pinch"
+            ? touchDistance(touches.current)
+            : Math.hypot(
+                e.clientX - active.centerX,
+                e.clientY - active.centerY,
+              );
+        if (!active.initialDistance) {
+          active.initialDistance = distance;
+          return;
+        }
+        const scale = scaleByDistance(
+          active.initialScale,
+          active.initialDistance,
+          distance,
         );
-        setState((prev) => ({
-          ...prev,
-          scale: Number(newScale.toFixed(2)),
-        }));
-      } else if (isRotating.current) {
-        const { centerX, centerY, initialAngle, initialRotation } =
-          rotateStart.current;
+        setState((prev) => (prev.scale === scale ? prev : { ...prev, scale }));
+      } else if (active.kind === "rotation") {
+        const { centerX, centerY, initialAngle, initialRotation } = active;
         const dx = e.clientX - centerX;
         const dy = e.clientY - centerY;
         const currentAngle = Math.atan2(dy, dx) * (180 / Math.PI);
         let newRotation = initialRotation + (currentAngle - initialAngle);
-        let didSnap: number | null = null;
         for (const snap of ROTATION_SNAP_POINTS) {
           if (Math.abs(newRotation - snap) <= ROTATION_SNAP_THRESHOLD) {
             newRotation = snap;
-            didSnap = snap;
             break;
           }
         }
-        setSnappedAngle(didSnap);
         setState((prev) => ({
           ...prev,
           rotation: Number(newRotation.toFixed(1)),
         }));
-      } else if (is3DRotating.current) {
-        const dx = (e.clientX - rotate3DStart.current.x) / 2;
-        const dy = (e.clientY - rotate3DStart.current.y) / 2;
+      } else if (active.kind === "tilt") {
+        const dx = (e.clientX - active.x) / 2;
+        const dy = (e.clientY - active.y) / 2;
         const newX = Math.round(
-          Math.max(
-            -90,
-            Math.min(90, rotate3DStart.current.initialRotateX - dy),
-          ),
+          Math.max(-90, Math.min(90, active.initialRotateX - dy)),
         );
         const newY = Math.round(
-          Math.max(
-            -90,
-            Math.min(90, rotate3DStart.current.initialRotateY + dx),
-          ),
+          Math.max(-90, Math.min(90, active.initialRotateY + dx)),
         );
         setState((prev) => ({
           ...prev,
@@ -305,29 +319,27 @@ export default function ScreenshotEditor() {
       }
     };
 
-    const handlePointerUp = () => {
-      if (isDragging.current) {
-        setShowGuides({ x: false, y: false });
-        if (dragInitialState.current) commit((prev) => prev);
-        isDragging.current = false;
-        dragInitialState.current = null;
+    const handlePointerUp = (event: Event) => {
+      const active = gesture.current;
+      if (event instanceof PointerEvent) {
+        const tracked = touches.current.delete(event.pointerId);
+        if (
+          active &&
+          (active.kind === "pinch"
+            ? !tracked
+            : active.pointerId !== event.pointerId)
+        )
+          return;
+      } else {
+        touches.current.clear();
       }
-      if (isRotating.current) {
-        setSnappedAngle(null);
-        if (rotateInitialState.current) commit((prev) => prev);
-        isRotating.current = false;
-        rotateInitialState.current = null;
-      }
-      if (isScaling.current) {
-        if (scaleInitialState.current) commit((prev) => prev);
-        isScaling.current = false;
-        scaleInitialState.current = null;
-      }
-      if (is3DRotating.current) {
-        if (rotate3DInitialState.current) commit((prev) => prev);
-        is3DRotating.current = false;
-        rotate3DInitialState.current = null;
 
+      setReadout(null);
+      if (!active) return;
+      gesture.current = null;
+      commit((prev) => prev);
+      if (active.kind === "drag") setShowGuides({ x: false, y: false });
+      if (active.kind === "tilt") {
         if (handleTimeoutRef.current) clearTimeout(handleTimeoutRef.current);
         handleTimeoutRef.current = setTimeout(() => {
           setShowHandles(false);
@@ -345,11 +357,13 @@ export default function ScreenshotEditor() {
       }
     };
 
+    window.addEventListener("blur", handlePointerUp);
     document.addEventListener("pointermove", handlePointerMove);
     document.addEventListener("pointerup", handlePointerUp);
     document.addEventListener("pointercancel", handlePointerUp);
     document.addEventListener("mousedown", handleGlobalClick);
     return () => {
+      window.removeEventListener("blur", handlePointerUp);
       document.removeEventListener("pointermove", handlePointerMove);
       document.removeEventListener("pointerup", handlePointerUp);
       document.removeEventListener("pointercancel", handlePointerUp);
@@ -360,6 +374,7 @@ export default function ScreenshotEditor() {
 
   const desktopCanvasRef = useRef<HTMLDivElement>(null);
   const mobileCanvasRef = useRef<HTMLDivElement>(null);
+  const canvas = previewSize(state.canvasSize);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const panelDragState = useRef<{
     startY: number;
@@ -369,37 +384,119 @@ export default function ScreenshotEditor() {
     lastTime: number;
   } | null>(null);
   const [panelDragOffset, setPanelDragOffset] = useState(0);
+  const hasCanvas = state.artworkFitSize !== null;
+  const [uploadError, setUploadError] = useState(false);
+  const pendingUpload = useRef<FileReader | null>(null);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+  useEffect(() => {
+    if (!hasCanvas) {
+      manualZoomRef.current = false;
+      setExportError(false);
+      setCanvasZoom(1);
+      return;
+    }
+
+    const fitCanvas = () => {
+      if (manualZoomRef.current) return;
+      const isMobile = window.innerWidth < 768;
+      const canvas = isMobile
+        ? mobileCanvasRef.current
+        : desktopCanvasRef.current;
+      const main = canvas?.closest("main");
+      if (!canvas || !main) return;
+
+      const mainStyle = window.getComputedStyle(main);
+      const horizontalPadding =
+        Number.parseFloat(mainStyle.paddingLeft) +
+        Number.parseFloat(mainStyle.paddingRight);
+      const verticalPadding =
+        Number.parseFloat(mainStyle.paddingTop) +
+        Number.parseFloat(mainStyle.paddingBottom);
+      const availableWidth = main.clientWidth - horizontalPadding;
+      const availableHeight = main.clientHeight - verticalPadding;
+      const canvasWidth = canvas.offsetWidth;
+      const canvasHeight = canvas.offsetHeight;
+      if (
+        availableWidth <= 0 ||
+        availableHeight <= 0 ||
+        canvasWidth === 0 ||
+        canvasHeight === 0
+      ) {
+        return;
+      }
+
+      const fit = Math.min(
+        availableWidth / canvasWidth,
+        availableHeight / canvasHeight,
+        1,
+      );
+      const safety = isMobile ? 0.96 : 0.95;
+      setCanvasZoom(Math.max(0.1, Math.round(fit * safety * 100) / 100));
+    };
+
+    fitCanvas();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(fitCanvas);
+    for (const target of [desktopCanvasRef.current, mobileCanvasRef.current]) {
+      if (target) observer?.observe(target);
+    }
+    window.addEventListener("resize", fitCanvas);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", fitCanvas);
+    };
+  }, [hasCanvas]);
+
+  const loadScreenshot = useCallback(
+    (file: File) => {
+      pendingUpload.current?.abort();
+      setUploadError(false);
+      setExportError(false);
       const reader = new FileReader();
-      reader.onload = (e) => {
-        resetHistory(mergeStateWithNewImage(state, e.target?.result as string));
+      pendingUpload.current = reader;
+      reader.onerror = () => setUploadError(true);
+      reader.onload = async () => {
+        const src = reader.result;
+        if (typeof src !== "string") return;
+        const image = new Image();
+        image.src = src;
+        try {
+          await image.decode();
+          if (pendingUpload.current === reader) {
+            const screenshot = prepareScreenshot(image);
+            commit((prev) => withScreenshot(prev, screenshot));
+          }
+        } catch {
+          if (pendingUpload.current === reader) setUploadError(true);
+        }
       };
       reader.readAsDataURL(file);
-    }
+    },
+    [commit],
+  );
+
+  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file) loadScreenshot(file);
   };
 
-  const handlePaste = (e: ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image") !== -1) {
-        const file = items[i].getAsFile();
-        if (file) {
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            resetHistory(
-              mergeStateWithNewImage(state, e.target?.result as string),
-            );
-          };
-          reader.readAsDataURL(file);
-        }
-      }
-    }
-  };
+  const handlePaste = useCallback(
+    (event: ClipboardEvent) => {
+      const data = event.clipboardData;
+      if (!data) return;
+      const file =
+        Array.from(data.items)
+          .find((item) => item.type.startsWith("image/"))
+          ?.getAsFile() ??
+        Array.from(data.files).find((item) => item.type.startsWith("image/"));
+      if (file) loadScreenshot(file);
+    },
+    [loadScreenshot],
+  );
 
   useEffect(() => {
     document.addEventListener("paste", handlePaste);
@@ -441,15 +538,7 @@ export default function ScreenshotEditor() {
       setIsDraggingFile(false);
 
       const file = e.dataTransfer?.files?.[0];
-      if (file?.type.startsWith("image/")) {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          resetHistory(
-            mergeStateWithNewImage(state, event.target?.result as string),
-          );
-        };
-        reader.readAsDataURL(file);
-      }
+      if (file?.type.startsWith("image/")) loadScreenshot(file);
     };
 
     document.addEventListener("dragenter", handleDragEnter);
@@ -463,48 +552,60 @@ export default function ScreenshotEditor() {
       document.removeEventListener("dragover", handleDragOver);
       document.removeEventListener("drop", handleDrop);
     };
-  }, [resetHistory]);
+  }, [loadScreenshot]);
 
-  const handleNewUploadClick = () => {
-    if (state.image) {
-      setShowConfirmDialog(true);
-    } else {
-      fileInputRef.current?.click();
-    }
+  const openScreenshotPicker = () => fileInputRef.current?.click();
+
+  const removeScreenshot = () => {
+    pendingUpload.current?.abort();
+    pendingUpload.current = null;
+    setUploadError(false);
+    setExportError(false);
+    commit((prev) => withScreenshot(prev, null));
   };
 
-  const exportImage = async () => {
-    if (isExporting) return;
+  const exportImage = useCallback(async () => {
+    if (isExporting || isCopying) return;
     const activeCanvas = desktopCanvasRef.current?.offsetParent
       ? desktopCanvasRef.current
       : mobileCanvasRef.current;
     if (activeCanvas) {
       setIsExporting(true);
+      setExportError(false);
       try {
-        await exportImageUtil(activeCanvas);
+        await exportImageUtil(activeCanvas, state.canvasSize);
+      } catch (error) {
+        console.error("Export failed:", error);
+        setExportError(true);
       } finally {
         setIsExporting(false);
       }
     }
-  };
+  }, [isCopying, isExporting, state.canvasSize]);
 
-  const copyImage = async () => {
-    if (isCopying) return;
+  const copyImage = useCallback(async () => {
+    if (isCopying || isExporting) return;
     const activeCanvas = desktopCanvasRef.current?.offsetParent
       ? desktopCanvasRef.current
       : mobileCanvasRef.current;
     if (activeCanvas) {
       setIsCopying(true);
       setCopyMessage("Copying...");
-      const success = await copyImageUtil(activeCanvas);
+      const success = await copyImageUtil(activeCanvas, state.canvasSize);
       setIsCopying(false);
       setCopyMessage(success ? "Copied!" : "Failed!");
       setTimeout(() => setCopyMessage(""), 2000);
     }
-  };
+  }, [isCopying, isExporting, state.canvasSize]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        (e.target instanceof HTMLInputElement && e.target.type !== "radio") ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      )
+        return;
       if (e.ctrlKey || e.metaKey) {
         if (e.key === "z" || e.key === "Z") {
           e.preventDefault();
@@ -528,16 +629,16 @@ export default function ScreenshotEditor() {
 
       if (e.key === "+" || e.key === "=") {
         e.preventDefault();
-        setCanvasZoom((z) => Math.min(3, z + 0.1));
+        updateManualZoom((z) => Math.min(3, z + 0.1));
       } else if (e.key === "-" || e.key === "_") {
         e.preventDefault();
-        setCanvasZoom((z) => Math.max(0.1, z - 0.1));
+        updateManualZoom((z) => Math.max(0.1, z - 0.1));
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [state.image, undo, redo, copyImage, exportImage, setCanvasZoom]);
+  }, [state.image, undo, redo, copyImage, exportImage, updateManualZoom]);
 
   const shadowString = state.shadows
     .filter((s) => s.enabled)
@@ -554,7 +655,7 @@ export default function ScreenshotEditor() {
     { id: "styling" as TabType, label: "Transform", icon: Maximize },
     { id: "shadow" as TabType, label: "Shadow", icon: Layers },
     { id: "border" as TabType, label: "Border", icon: Frame },
-    { id: "window" as TabType, label: "Window", icon: PanelTop },
+    { id: "window" as TabType, label: "Mockup", icon: PanelTop },
   ];
 
   const handleTabClick = (tabId: TabType) => {
@@ -580,6 +681,7 @@ export default function ScreenshotEditor() {
             setState={setState}
             commit={commit}
             onCropClick={() => setShowCropTool(true)}
+            onAngleStart={setReadout}
             isCropDisabled={!state.image}
           />
         );
@@ -602,55 +704,49 @@ export default function ScreenshotEditor() {
 
   const renderCanvas = (ref: React.RefObject<HTMLDivElement | null>) => (
     <>
-      {!state.image ? (
-        <div
-          className={`text-center text-muted-foreground cursor-pointer rounded-xl p-8 transition-all duration-200 ${isDraggingFile
-            ? "bg-primary/5 border-2 border-dashed border-primary scale-105"
-            : "hover:bg-accent/20"
-            }`}
-          onClick={() => fileInputRef.current?.click()}
+      {!hasCanvas ? (
+        <button
+          type="button"
+          className={`text-center text-muted-foreground cursor-pointer rounded-xl p-8 transition-all duration-200 ${
+            isDraggingFile
+              ? "bg-primary/5 border-2 border-dashed border-primary scale-105"
+              : "hover:bg-accent/20"
+          }`}
+          onClick={openScreenshotPicker}
         >
           <Upload
             className={`w-16 h-16 mx-auto mb-4 ${isDraggingFile ? "text-primary animate-bounce opacity-100" : "opacity-30"}`}
           />
-          <p
-            className={`text-lg font-medium ${isDraggingFile ? "text-primary" : ""}`}
+          <span
+            className={`block text-lg font-medium ${isDraggingFile ? "text-primary" : ""}`}
           >
             {isDraggingFile
               ? "Drop image here"
               : "Upload, paste or drop an image to get started"}
-          </p>
-          <p className="text-sm mt-2 text-muted-foreground/60">
+          </span>
+          <span className="block text-sm mt-2 text-muted-foreground/60">
             Shortcuts: Ctrl+C (Copy), Ctrl+S (Export), Ctrl+V (Paste)
-          </p>
-        </div>
+          </span>
+        </button>
       ) : (
         <div
           ref={ref}
-          className={`relative overflow-hidden flex items-center justify-center select-none ${state.aspectRatio === "auto" ? "" : "w-[800px]"}`}
-          style={{
-            padding: `${state.padding}px`,
-            aspectRatio:
-              state.aspectRatio === "auto"
-                ? "auto"
-                : state.aspectRatio.replace(":", "/"),
-            touchAction: "none",
-            perspective:
-              state.rotateX || state.rotateY || state.rotateZ
-                ? `${state.perspective}px`
-                : undefined,
-            transformStyle:
-              state.rotateX || state.rotateY || state.rotateZ
-                ? "preserve-3d"
-                : undefined,
-          }}
+          className="relative overflow-hidden flex items-center justify-center select-none touch-none"
+          style={canvas}
+          onPointerDownCapture={trackTouch}
           onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0) return;
             e.preventDefault();
-            isDragging.current = true;
-            dragInitialState.current = state;
-            dragStart.current = {
-              x: e.clientX - state.positionX * canvasZoomRef.current,
-              y: e.clientY - state.positionY * canvasZoomRef.current,
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const canvas = e.currentTarget;
+            const zoom =
+              canvas.getBoundingClientRect().width / canvas.offsetWidth || 1;
+            gesture.current = {
+              kind: "drag",
+              pointerId: e.pointerId,
+              x: e.clientX - state.positionX * zoom,
+              y: e.clientY - state.positionY * zoom,
+              zoom,
             };
 
             setShowHandles(true);
@@ -690,32 +786,27 @@ export default function ScreenshotEditor() {
             />
           )}
           <WindowStackComponent
-            stack={state.stack}
-            frameProps={{
-              type: state.frame.type,
-              darkMode: state.frameDarkMode,
-              borderRadius: state.borderRadius,
-              borderWidth: state.border.width,
-              borderColor: state.border.color,
-              address: state.address,
+            state={state}
+            canvasZoom={canvasZoom}
+            hideHandles={readout === "tilt" || readout === "scale"}
+            onScreenPan={(x, y) =>
+              setState((prev) =>
+                prev.framing.x === x && prev.framing.y === y
+                  ? prev
+                  : { ...prev, framing: { ...prev.framing, x, y } },
+              )
+            }
+            onScreenPanEnd={() => {
+              if (gesture.current?.kind !== "pinch") commit((prev) => prev);
             }}
-            image={state.image!}
-            scale={state.scale}
-            rotation={state.rotation}
+            onAddScreenshot={openScreenshotPicker}
             shadowString={shadowString}
-            positionX={state.positionX}
-            positionY={state.positionY}
-            rotateX={state.rotateX}
-            rotateY={state.rotateY}
-            rotateZ={state.rotateZ}
             showHandles={showHandles}
-            flipX={state.flipX}
-            flipY={state.flipY}
             onScaleStart={(e: React.PointerEvent<HTMLDivElement>) => {
+              if (!e.isPrimary || e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
-              isScaling.current = true;
-              scaleInitialState.current = state;
+              e.currentTarget.setPointerCapture(e.pointerId);
               const container = (e.target as HTMLElement).closest(
                 "[data-transform-container]",
               );
@@ -726,7 +817,9 @@ export default function ScreenshotEditor() {
                 const dx = e.clientX - centerX;
                 const dy = e.clientY - centerY;
                 const initialDistance = Math.sqrt(dx * dx + dy * dy);
-                scaleStart.current = {
+                gesture.current = {
+                  kind: "scale",
+                  pointerId: e.pointerId,
                   centerX,
                   centerY,
                   initialDistance,
@@ -736,10 +829,11 @@ export default function ScreenshotEditor() {
               document.body.style.cursor = "nwse-resize";
             }}
             onRotateStart={(e: React.PointerEvent<HTMLDivElement>) => {
+              if (!e.isPrimary || e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
-              isRotating.current = true;
-              rotateInitialState.current = state;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setReadout("rotation");
               const container = (e.target as HTMLElement).closest(
                 "[data-transform-container]",
               );
@@ -750,7 +844,9 @@ export default function ScreenshotEditor() {
                 const dx = e.clientX - centerX;
                 const dy = e.clientY - centerY;
                 const initialAngle = Math.atan2(dy, dx) * (180 / Math.PI);
-                rotateStart.current = {
+                gesture.current = {
+                  kind: "rotation",
+                  pointerId: e.pointerId,
                   centerX,
                   centerY,
                   initialAngle,
@@ -760,11 +856,14 @@ export default function ScreenshotEditor() {
               document.body.style.cursor = "grabbing";
             }}
             on3DRotateStart={(e: React.PointerEvent<HTMLDivElement>) => {
+              if (!e.isPrimary || e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
-              is3DRotating.current = true;
-              rotate3DInitialState.current = state;
-              rotate3DStart.current = {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setReadout("tilt");
+              gesture.current = {
+                kind: "tilt",
+                pointerId: e.pointerId,
                 x: e.clientX,
                 y: e.clientY,
                 initialRotateX: state.rotateX,
@@ -776,6 +875,8 @@ export default function ScreenshotEditor() {
 
           {(showGuides.x || showGuides.y) && (
             <svg
+              aria-hidden="true"
+              data-export-ignore="true"
               className="absolute inset-0 w-full h-full pointer-events-none z-50 overflow-visible"
               preserveAspectRatio="none"
             >
@@ -803,14 +904,6 @@ export default function ScreenshotEditor() {
               )}
             </svg>
           )}
-
-          {snappedAngle !== null && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 pointer-events-none z-50">
-              <div className="bg-[#ff3b3b] text-white text-[11px] font-mono font-medium px-2.5 py-1 rounded-full shadow-lg">
-                {snappedAngle}°
-              </div>
-            </div>
-          )}
         </div>
       )}
     </>
@@ -826,12 +919,14 @@ export default function ScreenshotEditor() {
     if (layout === "sidebar") {
       return (
         <button
+          type="button"
           key={tab.id}
           onClick={() => handleTabClick(tab.id)}
-          className={`flex flex-col items-center gap-1.5 px-2 py-3.5 rounded-xl transition-all w-full ${isActive
-            ? "bg-accent text-accent-foreground"
-            : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-            }`}
+          className={`flex flex-col items-center gap-1.5 px-2 py-3.5 rounded-xl transition-all w-full ${
+            isActive
+              ? "bg-accent text-accent-foreground"
+              : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+          }`}
           title={tab.label}
         >
           <Icon className="w-5 h-5" />
@@ -844,12 +939,14 @@ export default function ScreenshotEditor() {
 
     return (
       <button
+        type="button"
         key={tab.id}
         onClick={() => handleTabClick(tab.id)}
-        className={`flex flex-col items-center gap-1.5 px-2 py-2.5 rounded-lg transition-all ${isActive
-          ? "bg-accent text-accent-foreground"
-          : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-          }`}
+        className={`flex flex-col items-center gap-1.5 px-2 py-2.5 rounded-lg transition-all ${
+          isActive
+            ? "bg-accent text-accent-foreground"
+            : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+        }`}
       >
         <Icon className="w-4 h-4" />
         <span className="text-xs font-medium">{tab.label}</span>
@@ -860,12 +957,15 @@ export default function ScreenshotEditor() {
   return (
     <>
       <div className="h-screen bg-background/80 backdrop-blur-sm text-foreground flex flex-col">
-        <header className="border-b border-border/50 bg-background/30 backdrop-blur-md shadow-lg flex-shrink-0">
+        <header className="relative z-20 border-b border-border/50 bg-background/30 backdrop-blur-md shadow-sm flex-shrink-0">
           <div className="px-1.5 sm:px-6 py-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
+              {/* biome-ignore lint/performance/noImgElement: Local favicon shared with the About header. */}
               <img
                 src="/favicon.ico"
-                alt="Screen Pastel"
+                alt=""
+                width={24}
+                height={24}
                 className="w-5 h-5 sm:w-6 sm:h-6"
               />
               <h1 className="text-[10px] sm:text-[11px] font-bold leading-none flex flex-col uppercase tracking-wider">
@@ -874,7 +974,7 @@ export default function ScreenshotEditor() {
               </h1>
             </div>
 
-            <div className="flex items-center gap-0.5 sm:gap-2">
+            <div className="flex items-center gap-0.5 sm:gap-2 max-sm:[&>button]:size-8 max-sm:[&>button]:p-0">
               <About />
               <div className="h-4 w-px bg-border mx-0.5 sm:mx-1" />
               <Button
@@ -905,22 +1005,39 @@ export default function ScreenshotEditor() {
               />
               <Button
                 variant="ghost"
-                onClick={handleNewUploadClick}
+                onClick={openScreenshotPicker}
+                aria-label={
+                  state.image ? "Replace screenshot" : "Upload screenshot"
+                }
+                title={state.image ? "Replace screenshot" : "Upload screenshot"}
                 className="text-muted-foreground hover:text-foreground hover:bg-accent px-1 sm:px-3"
               >
-                {state.image ? (
-                  <Trash2 className="w-4 h-4" />
-                ) : (
-                  <Upload className="w-4 h-4" />
-                )}
+                {state.image ? <Replace /> : <Upload />}
                 <span className="hidden sm:inline">
-                  {state.image ? "Remove" : "Upload"}
+                  {state.image ? "Replace" : "Upload"}
                 </span>
               </Button>
+              {hasCanvas && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="w-7 sm:w-9 text-muted-foreground hover:text-destructive"
+                  title={state.image ? "Remove screenshot" : "Start over"}
+                  aria-label={state.image ? "Remove screenshot" : "Start over"}
+                  onClick={
+                    state.image
+                      ? removeScreenshot
+                      : () => setShowConfirmDialog(true)
+                  }
+                >
+                  {state.image ? <Trash2 /> : <RotateCcw />}
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 onClick={copyImage}
-                disabled={!state.image || isCopying}
+                aria-label="Copy image"
+                disabled={!state.image || isCopying || isExporting}
                 className="text-muted-foreground hover:text-foreground hover:bg-accent disabled:text-muted-foreground px-1 sm:px-3"
               >
                 {isCopying ? (
@@ -938,7 +1055,8 @@ export default function ScreenshotEditor() {
               </Button>
               <Button
                 onClick={exportImage}
-                disabled={!state.image || isExporting}
+                aria-label="Export"
+                disabled={!state.image || isExporting || isCopying}
                 className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground px-1.5 sm:px-3"
               >
                 {isExporting ? (
@@ -953,6 +1071,27 @@ export default function ScreenshotEditor() {
             </div>
           </div>
         </header>
+        {(uploadError || (exportError && state.image)) && (
+          <div
+            role="alert"
+            className="flex items-center justify-center gap-3 border-b bg-background px-4 py-2 text-sm"
+          >
+            <AlertTriangle className="size-4 shrink-0" />
+            {uploadError
+              ? "Couldn’t open this image. Try a different file."
+              : "Export failed. Try again or reduce the canvas size."}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setExportError(false);
+                setUploadError(false);
+              }}
+            >
+              Dismiss
+            </Button>
+          </div>
+        )}
 
         <div className="hidden md:flex flex-1 overflow-hidden">
           <aside className="flex flex-shrink-0 border-r border-border/50 bg-background/30 backdrop-blur-md h-full">
@@ -977,14 +1116,15 @@ export default function ScreenshotEditor() {
 
           <main className="flex-1 p-8 flex items-center justify-center bg-background/50 backdrop-blur-sm relative overflow-hidden">
             <FloatingToolbar
+              readout={readout}
               state={state}
               commit={commit}
               setShowCropTool={setShowCropTool}
             />
             <div
-              className="origin-center"
+              className="origin-center shrink-0"
               style={{
-                transform: state.image ? `scale(${canvasZoom})` : "none",
+                transform: hasCanvas ? `scale(${canvasZoom})` : "none",
               }}
             >
               {renderCanvas(desktopCanvasRef)}
@@ -992,7 +1132,8 @@ export default function ScreenshotEditor() {
 
             <div className="absolute bottom-6 right-6 z-50 flex items-center gap-3 bg-background/80 backdrop-blur-md px-4 py-2 rounded-full border border-border/50 shadow-lg select-none">
               <button
-                onClick={() => setCanvasZoom((z) => Math.max(0.1, z - 0.1))}
+                type="button"
+                onClick={() => updateManualZoom((z) => Math.max(0.1, z - 0.1))}
                 className="text-muted-foreground hover:text-foreground transition-colors"
                 title="Zoom Out"
               >
@@ -1000,42 +1141,43 @@ export default function ScreenshotEditor() {
               </button>
               <Slider
                 value={[canvasZoom * 100]}
-                onValueChange={(val) => setCanvasZoom(val[0] / 100)}
+                onValueChange={(val) => updateManualZoom(val[0] / 100)}
                 min={10}
                 max={300}
                 step={1}
                 className="w-24"
               />
               <button
-                onClick={() => setCanvasZoom((z) => Math.min(3, z + 0.1))}
+                type="button"
+                onClick={() => updateManualZoom((z) => Math.min(3, z + 0.1))}
                 className="text-muted-foreground hover:text-foreground transition-colors"
                 title="Zoom In"
               >
                 <Plus className="w-4 h-4" />
               </button>
-              <span
+              <button
+                type="button"
                 className="text-xs font-medium w-10 text-right cursor-pointer hover:text-primary transition-colors"
-                onClick={() => setCanvasZoom(1)}
+                onClick={() => updateManualZoom(1)}
                 title="Reset zoom"
               >
                 {Math.round(canvasZoom * 100)}%
-              </span>
+              </button>
             </div>
           </main>
         </div>
 
         <main className="md:hidden flex-1 p-2 pb-36 flex items-center justify-center bg-background/50 backdrop-blur-sm relative overflow-hidden">
           <FloatingToolbar
+            readout={readout}
             state={state}
             commit={commit}
             setShowCropTool={setShowCropTool}
           />
           <div
-            className="origin-center"
+            className="origin-center shrink-0"
             style={{
-              transform: state.image
-                ? `scale(${state.aspectRatio === "auto" ? canvasZoom * 0.75 : canvasZoom})`
-                : "none",
+              transform: hasCanvas ? `scale(${canvasZoom})` : "none",
             }}
           >
             {renderCanvas(mobileCanvasRef)}
@@ -1043,41 +1185,49 @@ export default function ScreenshotEditor() {
 
           <div className="absolute top-4 right-4 z-50 flex items-center gap-2 bg-background/80 backdrop-blur-md px-3 py-1.5 rounded-full border border-border/50 shadow-lg select-none">
             <button
-              onClick={() => setCanvasZoom((z) => Math.max(0.1, z - 0.1))}
+              type="button"
+              onClick={() => updateManualZoom((z) => Math.max(0.1, z - 0.1))}
               className="text-muted-foreground hover:text-foreground"
+              aria-label="Zoom out"
             >
               <Minus className="w-3 h-3" />
             </button>
-            <span
+            <button
+              type="button"
+              aria-label="Reset zoom"
               className="text-xs font-medium w-9 text-center cursor-pointer hover:text-primary transition-colors"
-              onClick={() => setCanvasZoom(1)}
+              onClick={() => updateManualZoom(1)}
             >
               {Math.round(canvasZoom * 100)}%
-            </span>
+            </button>
             <button
-              onClick={() => setCanvasZoom((z) => Math.min(3, z + 0.1))}
+              type="button"
+              onClick={() => updateManualZoom((z) => Math.min(3, z + 0.1))}
               className="text-muted-foreground hover:text-foreground"
+              aria-label="Zoom in"
             >
               <Plus className="w-3 h-3" />
             </button>
           </div>
         </main>
+        <div
+          className="md:hidden fixed inset-0 z-10"
+          aria-hidden="true"
+          style={{
+            pointerEvents: activeTab && panelDragOffset === 0 ? "auto" : "none",
+          }}
+          onPointerDown={() => setActiveTab(null)}
+        />
       </div>
-
-      <div
-        className="md:hidden fixed inset-0 z-10"
-        aria-hidden="true"
-        style={{
-          pointerEvents: activeTab && panelDragOffset === 0 ? "auto" : "none",
-        }}
-        onPointerDown={() => setActiveTab(null)}
-      />
 
       <div
         className="md:hidden fixed bottom-0 left-0 right-0 z-20 border-t border-border/30 bg-background backdrop-blur-xl shadow-2xl shadow-black/20 mobile-controls-container rounded-t-xl"
         style={{
           transform: `translateY(${Math.max(0, panelDragOffset)}px)`,
-          transition: panelDragOffset > 0 ? "none" : "transform 0.35s cubic-bezier(0.32,0.72,0,1)",
+          transition:
+            panelDragOffset > 0
+              ? "none"
+              : "transform 0.35s cubic-bezier(0.32,0.72,0,1)",
         }}
       >
         {/* Drag handle */}
@@ -1105,7 +1255,9 @@ export default function ScreenshotEditor() {
             }
             panelDragState.current.lastY = e.clientY;
             panelDragState.current.lastTime = now;
-            setPanelDragOffset(Math.max(0, e.clientY - panelDragState.current.startY));
+            setPanelDragOffset(
+              Math.max(0, e.clientY - panelDragState.current.startY),
+            );
           }}
           onPointerUp={(e) => {
             if (!panelDragState.current) return;
@@ -1149,8 +1301,9 @@ export default function ScreenshotEditor() {
         </div>
 
         <div
-          className={`flex items-center justify-around gap-0 px-1 py-2 mobile-tabs-container transition-colors ${activeTab ? "border-t border-border/50" : ""
-            }`}
+          className={`flex items-center justify-around gap-0 px-1 py-2 mobile-tabs-container transition-colors ${
+            activeTab ? "border-t border-border/50" : ""
+          }`}
         >
           {tabs.map((tab) => renderTabButton(tab, "bottom"))}
         </div>
@@ -1158,9 +1311,17 @@ export default function ScreenshotEditor() {
 
       {showCropTool && state.image && (
         <CropTool
-          imageSrc={state.image}
-          onApply={(croppedImage) => {
-            commit((prev) => ({ ...prev, image: croppedImage }));
+          imageSrc={state.originalImage ?? state.image.src}
+          initialCropRegion={state.cropRegion ?? null}
+          deviceFrameType={state.frame.type}
+          deviceOrientation={state.deviceOrientation}
+          onApply={(croppedImage, cropRegion) => {
+            commit((prev) => ({
+              ...prev,
+              originalImage: prev.originalImage ?? prev.image?.src,
+              image: croppedImage,
+              cropRegion,
+            }));
             setShowCropTool(false);
           }}
           onCancel={() => setShowCropTool(false)}
@@ -1170,10 +1331,10 @@ export default function ScreenshotEditor() {
       <Dialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove current image?</DialogTitle>
+            <DialogTitle>Start over?</DialogTitle>
             <DialogDescription>
-              This will remove your current image and return you to the upload
-              screen. You won't be able to recover your changes.
+              This clears the mockup, canvas settings and undo history. You
+              can’t undo this action.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1185,11 +1346,14 @@ export default function ScreenshotEditor() {
             </Button>
             <Button
               onClick={() => {
-                resetHistory(mergeStateWithNewImage(state, null));
+                pendingUpload.current?.abort();
+                pendingUpload.current = null;
+                setUploadError(false);
+                resetHistory(INITIAL_STATE);
                 setShowConfirmDialog(false);
               }}
             >
-              Remove
+              Start over
             </Button>
           </DialogFooter>
         </DialogContent>

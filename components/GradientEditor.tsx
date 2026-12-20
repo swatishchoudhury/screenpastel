@@ -6,6 +6,7 @@ import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { GradientConfig, GradientStop } from "@/lib/types";
+import { NumericInput } from "./NumericInput";
 import Slider from "./Slider";
 
 interface GradientEditorProps {
@@ -199,11 +200,15 @@ export default function GradientEditor({
           ref={barRef}
           className="relative w-full h-8 rounded-md cursor-crosshair shadow-inner border border-border/50"
           style={{ background: barGradient }}
-          onClick={handleBarClick}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
         >
+          <button
+            type="button"
+            aria-label="Add gradient stop"
+            className="absolute inset-0 rounded-md cursor-crosshair"
+            onClick={(event) =>
+              event.detail === 0 ? addStop() : handleBarClick(event)
+            }
+          />
           <div
             className="absolute inset-0 rounded-md -z-10"
             style={{
@@ -214,7 +219,10 @@ export default function GradientEditor({
           />
 
           {sortedStops.map((stop) => (
-            <div
+            <button
+              type="button"
+              aria-label={`Gradient stop at ${stop.position}%`}
+              aria-pressed={selectedStopId === stop.id}
               key={stop.id}
               className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-sm border-2 cursor-grab active:cursor-grabbing transition-shadow ${
                 selectedStopId === stop.id
@@ -226,10 +234,10 @@ export default function GradientEditor({
                 backgroundColor: stop.color,
               }}
               onPointerDown={(e) => handleStopPointerDown(e, stop.id)}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSelectedStopId(stop.id);
-              }}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onClick={() => setSelectedStopId(stop.id)}
             />
           ))}
         </div>
@@ -268,20 +276,17 @@ export default function GradientEditor({
                   ? "bg-accent/60 ring-1 ring-primary/20"
                   : "hover:bg-accent/30"
               }`}
-              onClick={() => setSelectedStopId(stop.id)}
+              onFocusCapture={() => setSelectedStopId(stop.id)}
+              onPointerDown={() => setSelectedStopId(stop.id)}
             >
               <div className="flex items-center gap-0 bg-secondary/50 border border-border/50 rounded overflow-hidden w-[42px] flex-shrink-0">
-                <input
-                  type="text"
+                <NumericInput
+                  label="Stop position"
                   value={stop.position}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    if (!isNaN(val) && val >= 0 && val <= 100) {
-                      updateStop(stop.id, { position: val });
-                    }
-                  }}
+                  min={0}
+                  max={100}
+                  onCommit={(position) => updateStop(stop.id, { position })}
                   className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
-                  onClick={(e) => e.stopPropagation()}
                 />
                 <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
                   %
@@ -330,17 +335,13 @@ export default function GradientEditor({
                 <div className="w-px h-3 bg-border/50 mx-1" />
 
                 <div className="flex items-center flex-shrink-0">
-                  <input
-                    type="text"
+                  <NumericInput
+                    label="Stop opacity"
                     value={stop.opacity}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      if (!isNaN(val) && val >= 0 && val <= 100) {
-                        updateStop(stop.id, { opacity: val });
-                      }
-                    }}
+                    min={0}
+                    max={100}
+                    onCommit={(opacity) => updateStop(stop.id, { opacity })}
                     className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
-                    onClick={(e) => e.stopPropagation()}
                   />
                   <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
                     %

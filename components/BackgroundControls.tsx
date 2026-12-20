@@ -15,7 +15,7 @@ import { useSavedThemes } from "@/hooks/useSavedThemes";
 import { CHECKERBOARD_STYLE } from "@/lib/checkerboard";
 import { buildGradient, parseGradient } from "@/lib/gradientUtils";
 import { BACKGROUNDS } from "../lib/data";
-import type { Background, EditorState } from "../lib/types";
+import type { Background, EditorState, Theme } from "../lib/types";
 import ColorSwatch from "./ColorSwatch";
 import CreateThemePopover from "./CreateThemePopover";
 import GradientCard from "./GradientCard";
@@ -73,7 +73,7 @@ export default function BackgroundControls({
     }));
   };
 
-  const applySavedTheme = (theme: any) => {
+  const applySavedTheme = (theme: Theme) => {
     const gradientConfig = { direction: theme.direction, stops: theme.stops };
     commit((prev) => ({
       ...prev,
@@ -140,9 +140,114 @@ export default function BackgroundControls({
     <div className="space-y-6">
       <div className="space-y-3">
         <h3 className="text-sm font-medium text-foreground/80 border-b border-border/50 pb-1">
+          Background Fill
+        </h3>
+        <div className="grid grid-cols-4 gap-2">
+          {presetSolids.map((bg) => (
+            <button
+              type="button"
+              key={bg.id}
+              onClick={() => {
+                commit((prev) => ({
+                  ...prev,
+                  background: bg,
+                }));
+              }}
+              className="flex flex-col items-center gap-1 md:gap-1.5 group"
+            >
+              <div
+                className={`w-full rounded-md transition-all ${
+                  isSelected(bg.id)
+                    ? "bg-white shadow-md p-1"
+                    : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
+                }`}
+              >
+                <div
+                  className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden"
+                  style={{ background: bg.value }}
+                >
+                  {isSelected(bg.id) && (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Check className="w-3 h-3 md:w-4 md:h-4 text-white drop-shadow-lg" />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors truncate w-full text-center">
+                {bg.name}
+              </span>
+            </button>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => applySolidColor(solidColor)}
+            className="flex flex-col items-center gap-1 md:gap-1.5 group"
+          >
+            <div
+              className={`w-full rounded-md transition-all ${
+                isSelected("custom-solid")
+                  ? "bg-white shadow-md p-1"
+                  : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
+              }`}
+            >
+              <div
+                className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden flex items-center justify-center"
+                style={{ background: solidColor }}
+              >
+                {isSelected("custom-solid") ? (
+                  <Check className="w-3 h-3 md:w-4 md:h-4 text-white drop-shadow-lg" />
+                ) : (
+                  <Pencil className="w-3 h-3 md:w-3.5 md:h-3.5 text-white/70 drop-shadow-lg" />
+                )}
+              </div>
+            </div>
+            <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors truncate w-full text-center">
+              Pick Color
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={applyTransparent}
+            className="flex flex-col items-center gap-1 md:gap-1.5 group"
+            title="Transparent"
+          >
+            <div
+              className={`w-full rounded-md transition-all ${
+                isSelected("transparent")
+                  ? "bg-white shadow-md p-1"
+                  : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
+              }`}
+            >
+              <div
+                className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden"
+                style={CHECKERBOARD_STYLE}
+              >
+                {isSelected("transparent") && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <Check className="w-3 h-3 md:w-4 md:h-4 text-foreground drop-shadow" />
+                  </div>
+                )}
+              </div>
+            </div>
+            <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors truncate w-full text-center">
+              Transparent
+            </span>
+          </button>
+        </div>
+
+        {isSelected("custom-solid") && (
+          <ColorSwatch value={solidColor} onChange={applySolidColor} />
+        )}
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-foreground/80 border-b border-border/50 pb-1">
           Background Image
         </h3>
         <button
+          type="button"
           onClick={() => imageInputRef.current?.click()}
           className={`relative flex items-center gap-3 p-2 rounded-lg border transition-all group w-full ${
             isSelected("custom-image")
@@ -222,6 +327,7 @@ export default function BackgroundControls({
                   className={`flex justify-center ${showAllSaved ? "mt-2" : "-mt-4 relative z-10"}`}
                 >
                   <button
+                    type="button"
                     onClick={() => setShowAllSaved(!showAllSaved)}
                     className="text-[11px] font-medium text-muted-foreground hover:text-foreground bg-secondary/80 hover:bg-secondary border border-border/60 px-3 py-1 rounded-full transition-all shadow-sm backdrop-blur-sm"
                   >
@@ -265,6 +371,7 @@ export default function BackgroundControls({
                 className={`flex justify-center ${showAllPresets ? "mt-2" : "-mt-4 relative z-10"}`}
               >
                 <button
+                  type="button"
                   onClick={() => setShowAllPresets(!showAllPresets)}
                   className="text-[11px] font-medium text-muted-foreground hover:text-foreground bg-secondary/80 hover:bg-secondary border border-border/60 px-3 py-1 rounded-full transition-all shadow-sm backdrop-blur-sm"
                 >
@@ -288,107 +395,6 @@ export default function BackgroundControls({
               onCommit={handleGradientCommit}
             />
           </div>
-        )}
-      </div>
-
-      <div className="space-y-3">
-        <h3 className="text-sm font-medium text-foreground/80 border-b border-border/50 pb-1">
-          Background Fill
-        </h3>
-        <div className="grid grid-cols-4 gap-2">
-          {presetSolids.map((bg) => (
-            <button
-              key={bg.id}
-              onClick={() => {
-                commit((prev) => ({
-                  ...prev,
-                  background: bg,
-                }));
-              }}
-              className="flex flex-col items-center gap-1 md:gap-1.5 group"
-            >
-              <div
-                className={`w-full rounded-md transition-all ${
-                  isSelected(bg.id)
-                    ? "bg-white shadow-md p-1"
-                    : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
-                }`}
-              >
-                <div
-                  className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden"
-                  style={{ background: bg.value }}
-                >
-                  {isSelected(bg.id) && (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <Check className="w-3 h-3 md:w-4 md:h-4 text-white drop-shadow-lg" />
-                    </div>
-                  )}
-                </div>
-              </div>
-              <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors truncate w-full text-center">
-                {bg.name}
-              </span>
-            </button>
-          ))}
-
-          <button
-            onClick={() => applySolidColor(solidColor)}
-            className="flex flex-col items-center gap-1 md:gap-1.5 group"
-          >
-            <div
-              className={`w-full rounded-md transition-all ${
-                isSelected("custom-solid")
-                  ? "bg-white shadow-md p-1"
-                  : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
-              }`}
-            >
-              <div
-                className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden flex items-center justify-center"
-                style={{ background: solidColor }}
-              >
-                {isSelected("custom-solid") ? (
-                  <Check className="w-3 h-3 md:w-4 md:h-4 text-white drop-shadow-lg" />
-                ) : (
-                  <Pencil className="w-3 h-3 md:w-3.5 md:h-3.5 text-white/70 drop-shadow-lg" />
-                )}
-              </div>
-            </div>
-            <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors">
-              Custom
-            </span>
-          </button>
-
-          <button
-            onClick={applyTransparent}
-            className="flex flex-col items-center gap-1 md:gap-1.5 group"
-            title="Transparent"
-          >
-            <div
-              className={`w-full rounded-md transition-all ${
-                isSelected("transparent")
-                  ? "bg-white shadow-md p-1"
-                  : "bg-white/50 shadow-sm hover:shadow-md hover:bg-white/70 p-1"
-              }`}
-            >
-              <div
-                className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden"
-                style={CHECKERBOARD_STYLE}
-              >
-                {isSelected("transparent") && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <Check className="w-3 h-3 md:w-4 md:h-4 text-foreground drop-shadow" />
-                  </div>
-                )}
-              </div>
-            </div>
-            <span className="text-[10px] text-muted-foreground group-hover:text-foreground transition-colors truncate w-full text-center">
-              Transparent
-            </span>
-          </button>
-        </div>
-
-        {isSelected("custom-solid") && (
-          <ColorSwatch value={solidColor} onChange={applySolidColor} />
         )}
       </div>
 

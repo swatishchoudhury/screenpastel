@@ -23,6 +23,8 @@ Thank you for your interest in contributing to Screen Pastel! We welcome contrib
 - `bun run start` - Start the production server
 - `bun run lint` - Check code with Biome linter
 - `bun run format` - Format code with Biome
+- `bun run typecheck` - Check TypeScript without emitting files
+- `bun test` - Run editor regression tests
 
 
 ## State Management: `commit()` vs `setState()`
@@ -50,7 +52,7 @@ This ensures that dragging a slider doesn't flood the undo history with intermed
 
 - We use **Biome** for code linting and formatting
 - Run `bun run format` before submitting PRs to auto-fix formatting
-- `bun run lint` will show remaining issues - not all need to be resolved
+- Run `bun run lint` and resolve errors before submitting a PR
 - Follow TypeScript best practices
 - Write clear, concise comments where necessary
 - Use meaningful commit messages (we use `feat:`, `fix:`, `refactor:` prefixes)
@@ -85,7 +87,7 @@ To add a new control panel to the sidebar:
 
 ## Testing
 
-- Currently, manual testing is recommended
+- Run `bun test`, `bun run typecheck`, and `bun run build` before manual testing
 - Test your changes across different browsers
 - Ensure the tool works properly with various screenshot sizes
 - Verify both desktop (sidebar) and mobile (bottom panel) layouts

@@ -2,25 +2,31 @@
 
 import { Check, ChevronDown, RectangleHorizontal, X } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
-interface CropRegion {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import { getDeviceScreenRatio } from "../lib/data";
+import { prepareScreenshot, type Screenshot } from "../lib/screenshot";
+import type { CropRegion, DeviceOrientation } from "../lib/types";
 
 interface CropToolProps {
   imageSrc: string;
-  onApply: (croppedImage: string) => void;
+  initialCropRegion?: CropRegion | null;
+  deviceFrameType?: string;
+  deviceOrientation?: DeviceOrientation;
+  onApply: (croppedImage: Screenshot, cropRegion: CropRegion) => void;
   onCancel: () => void;
 }
 
@@ -47,11 +53,46 @@ const CROP_RATIOS = [
   { label: "2:3", value: 2 / 3 },
 ];
 
+const DEVICE_CROP_RATIOS = [
+  { label: "iPhone (9:19.5)", value: 9 / 19.5 },
+  { label: "Pixel (9:20)", value: 9 / 20 },
+  { label: "iPad (3:4)", value: 3 / 4 },
+  { label: "MacBook (16:10)", value: 16 / 10 },
+  { label: "iMac (16:9)", value: 16 / 9 },
+  { label: "Watch (5:6)", value: 5 / 6 },
+];
+
+function fitCropToRatio(imgW: number, imgH: number, ratio: number): CropRegion {
+  const maxW = imgW * 0.86;
+  const maxH = imgH * 0.86;
+  let w = maxW;
+  let h = w / ratio;
+  if (h > maxH) {
+    h = maxH;
+    w = h * ratio;
+  }
+  return {
+    x: (imgW - w) / 2,
+    y: (imgH - h) / 2,
+    width: w,
+    height: h,
+  };
+}
+
 export default function CropTool({
   imageSrc,
+  initialCropRegion,
+  deviceFrameType,
+  deviceOrientation = "portrait",
   onApply,
   onCancel,
 }: CropToolProps) {
+  const activeDeviceRatio = deviceFrameType
+    ? getDeviceScreenRatio(deviceFrameType, deviceOrientation)
+    : null;
+  const devicePortraitRatio = deviceFrameType
+    ? getDeviceScreenRatio(deviceFrameType, "portrait")
+    : null;
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -70,20 +111,37 @@ export default function CropTool({
     width: 0,
     height: 0,
   });
-  const [aspectRatio, setAspectRatio] = useState<number | null>(null);
-  const [selectedRatioLabel, setSelectedRatioLabel] = useState("Free");
+  const hasInitialCrop = Boolean(initialCropRegion);
+  const [aspectRatio, setAspectRatio] = useState<number | null>(
+    hasInitialCrop ? null : activeDeviceRatio,
+  );
+  const [selectedRatioLabel, setSelectedRatioLabel] = useState(
+    hasInitialCrop ? "Custom" : activeDeviceRatio ? "Current Device" : "Free",
+  );
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
 
-  useEffect(() => {
-    if (imgLoaded && imgRef.current) {
-      const rect = imgRef.current.getBoundingClientRect();
-      const w = rect.width;
-      const h = rect.height;
-      setImgRect({ width: w, height: h });
-      setNaturalSize({
-        width: imgRef.current.naturalWidth,
-        height: imgRef.current.naturalHeight,
+  const initCrop = useCallback(() => {
+    const img = imgRef.current;
+    if (!img) return;
+    const rect = img.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const w = rect.width;
+    const h = rect.height;
+    setImgRect({ width: w, height: h });
+    setNaturalSize({
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+    });
+    if (initialCropRegion) {
+      setCrop({
+        x: initialCropRegion.x * w,
+        y: initialCropRegion.y * h,
+        width: initialCropRegion.width * w,
+        height: initialCropRegion.height * h,
       });
+    } else if (activeDeviceRatio) {
+      setCrop(fitCropToRatio(w, h, activeDeviceRatio));
+    } else {
       const inset = 0.1;
       setCrop({
         x: w * inset,
@@ -92,7 +150,14 @@ export default function CropTool({
         height: h * (1 - 2 * inset),
       });
     }
-  }, [imgLoaded]);
+    setImgLoaded(true);
+  }, [activeDeviceRatio, initialCropRegion]);
+
+  useLayoutEffect(() => {
+    if (imgRef.current?.complete && imgRef.current.naturalWidth > 0) {
+      initCrop();
+    }
+  }, [initCrop]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -159,10 +224,9 @@ export default function CropTool({
   );
 
   useEffect(() => {
-    if (aspectRatio !== null && imgRect.width > 0) {
-      setCrop((prev) => applyAspectRatio(prev, aspectRatio, "center"));
-    }
-  }, [aspectRatio, applyAspectRatio, imgRect.width]);
+    if (!imgLoaded || aspectRatio === null || imgRect.width === 0) return;
+    setCrop((prev) => applyAspectRatio(prev, aspectRatio, "center"));
+  }, [aspectRatio, applyAspectRatio, imgRect.width, imgLoaded]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent, handle: DragHandle) => {
@@ -406,8 +470,12 @@ export default function CropTool({
         canvas.width,
         canvas.height,
       );
-      const croppedDataUrl = canvas.toDataURL("image/png");
-      onApply(croppedDataUrl);
+      onApply(prepareScreenshot(canvas), {
+        x: crop.x / imgRect.width,
+        y: crop.y / imgRect.height,
+        width: crop.width / imgRect.width,
+        height: crop.height / imgRect.height,
+      });
     };
     img.src = imageSrc;
   };
@@ -439,26 +507,78 @@ export default function CropTool({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-2 bg-background/90 backdrop-blur-md border border-border/50 rounded-xl px-3 py-2 shadow-2xl">
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[110] flex max-w-[calc(100%-1rem)] items-center gap-1 sm:gap-2 bg-background/90 backdrop-blur-md border border-border/50 rounded-xl px-1.5 sm:px-3 py-2 shadow-2xl">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
               size="sm"
-              className="text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+              className="min-w-0 shrink text-xs gap-1.5 text-muted-foreground hover:text-foreground"
             >
-              <RectangleHorizontal className="w-3.5 h-3.5" />
-              {selectedRatioLabel}
+              <RectangleHorizontal className="hidden min-[370px]:block w-3.5 h-3.5" />
+              <span className="truncate">{selectedRatioLabel}</span>
               <ChevronDown className="w-3 h-3 opacity-50" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="center" className="min-w-[140px] z-[200]">
+          <DropdownMenuContent align="center" className="min-w-[165px] z-[200]">
+            {activeDeviceRatio && (
+              <>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setAspectRatio(activeDeviceRatio);
+                    setSelectedRatioLabel("Current Device");
+                    if (imgRect.width > 0) {
+                      setCrop(
+                        fitCropToRatio(
+                          imgRect.width,
+                          imgRect.height,
+                          activeDeviceRatio,
+                        ),
+                      );
+                    }
+                  }}
+                  className={
+                    selectedRatioLabel === "Current Device" ? "bg-accent" : ""
+                  }
+                >
+                  Current Device
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {CROP_RATIOS.map((r) => (
               <DropdownMenuItem
                 key={r.label}
                 onClick={() => {
                   setAspectRatio(r.value);
                   setSelectedRatioLabel(r.label);
+                  if (r.value && imgRect.width > 0) {
+                    setCrop(
+                      fitCropToRatio(imgRect.width, imgRect.height, r.value),
+                    );
+                  }
+                }}
+                className={selectedRatioLabel === r.label ? "bg-accent" : ""}
+              >
+                {r.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            {DEVICE_CROP_RATIOS.filter(
+              (r) =>
+                devicePortraitRatio === null ||
+                Math.abs(r.value - devicePortraitRatio) > 1e-6,
+            ).map((r) => (
+              <DropdownMenuItem
+                key={r.label}
+                onClick={() => {
+                  setAspectRatio(r.value);
+                  setSelectedRatioLabel(r.label);
+                  if (imgRect.width > 0) {
+                    setCrop(
+                      fitCropToRatio(imgRect.width, imgRect.height, r.value),
+                    );
+                  }
                 }}
                 className={selectedRatioLabel === r.label ? "bg-accent" : ""}
               >
@@ -476,7 +596,7 @@ export default function CropTool({
           onClick={onCancel}
           className="text-xs gap-1.5 text-muted-foreground hover:text-foreground"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="hidden sm:block w-3.5 h-3.5" />
           Cancel
         </Button>
 
@@ -485,22 +605,25 @@ export default function CropTool({
           onClick={handleApply}
           className="text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90"
         >
-          <Check className="w-3.5 h-3.5" />
+          <Check className="hidden sm:block w-3.5 h-3.5" />
           Apply Crop
         </Button>
       </div>
 
       <div
         ref={containerRef}
-        className="relative inline-block select-none"
+        className={`relative inline-block select-none transition-opacity duration-150 ${
+          imgLoaded ? "opacity-100" : "opacity-0"
+        }`}
         style={{ touchAction: "none" }}
       >
+        {/* biome-ignore lint/performance/noImgElement: Crop coordinates use the original local image dimensions. */}
         <img
           ref={imgRef}
           src={imageSrc}
           alt="Crop preview"
           className="block max-w-[85vw] max-h-[80vh] object-contain"
-          onLoad={() => setImgLoaded(true)}
+          onLoad={initCrop}
           draggable={false}
         />
 
@@ -541,6 +664,7 @@ export default function CropTool({
               <div className="absolute inset-0 border-2 border-white/90 pointer-events-none rounded-[1px]" />
 
               <svg
+                aria-hidden="true"
                 className="absolute inset-0 w-full h-full pointer-events-none"
                 style={{ opacity: activeHandle ? 0.5 : 0.25 }}
               >
@@ -578,7 +702,10 @@ export default function CropTool({
                 />
               </svg>
 
-              <svg className="absolute inset-0 w-full h-full pointer-events-none overflow-visible">
+              <svg
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+              >
                 <path
                   d="M 0 12 L 0 0 L 12 0"
                   fill="none"
