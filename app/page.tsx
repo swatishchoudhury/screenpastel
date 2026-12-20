@@ -959,7 +959,13 @@ export default function ScreenshotEditor() {
       <div className="h-screen bg-background/80 backdrop-blur-sm text-foreground flex flex-col">
         <header className="relative z-20 border-b border-border/50 bg-background/30 backdrop-blur-md shadow-sm flex-shrink-0">
           <div className="px-1.5 sm:px-6 py-2 flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <a
+              href="/about"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="About Screen Pastel (opens in a new tab)"
+              className="flex items-center gap-2 rounded focus-visible:ring-2 focus-visible:ring-ring"
+            >
               {/* biome-ignore lint/performance/noImgElement: Local favicon shared with the About header. */}
               <img
                 src="/favicon.ico"
@@ -972,7 +978,7 @@ export default function ScreenshotEditor() {
                 <span>Screen</span>
                 <span className="text-primary">Pastel</span>
               </h1>
-            </div>
+            </a>
 
             <div className="flex items-center gap-0.5 sm:gap-2 max-sm:[&>button]:size-8 max-sm:[&>button]:p-0">
               <About />

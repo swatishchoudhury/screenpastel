@@ -3,6 +3,7 @@ import { Github, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -26,7 +27,8 @@ export default function About() {
         <DialogHeader className="text-left">
           <DialogTitle>
             <div className="flex items-center gap-2">
-              <img src="/favicon.ico" alt="Screen Pastel" className="w-5 h-5" />
+              {/* biome-ignore lint/performance/noImgElement: Local favicon shared with the editor header. */}
+              <img src="/favicon.ico" alt="" width={20} height={20} />
               <div className="text-[10px] font-bold leading-none flex flex-col uppercase tracking-wider text-left">
                 <span>Screen</span>
                 <span className="text-primary">Pastel</span>
@@ -34,7 +36,7 @@ export default function About() {
             </div>
           </DialogTitle>
           <DialogDescription className="text-left">
-            Create beautiful screenshots
+            Screenshot and device mockup editor
           </DialogDescription>
         </DialogHeader>
 
@@ -87,11 +89,23 @@ export default function About() {
           </div>
 
           <div className="pt-2 border-t">
+            <DialogClose asChild>
+              <a
+                href="/about"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <Info className="w-4 h-4" />
+                About Screen Pastel
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </DialogClose>
             <a
               href="https://github.com/swatishchoudhury/screenpastel"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              className="mt-3 flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
             >
               <Github className="w-4 h-4" />
               swatishchoudhury/screenpastel
