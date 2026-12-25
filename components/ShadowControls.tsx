@@ -39,6 +39,8 @@ export default function ShadowControls({
             }
             min={-100}
             max={100}
+            inputMin={-800}
+            inputMax={800}
             unit="px"
           />
           <Slider
@@ -58,6 +60,8 @@ export default function ShadowControls({
             }
             min={-100}
             max={100}
+            inputMin={-800}
+            inputMax={800}
             unit="px"
           />
           <Slider
@@ -77,6 +81,7 @@ export default function ShadowControls({
             }
             min={0}
             max={100}
+            inputMax={400}
             unit="px"
           />
         </div>

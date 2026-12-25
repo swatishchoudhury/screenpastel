@@ -1,11 +1,20 @@
 import { ImagePlus, Move3d, RotateCw } from "lucide-react";
 import type React from "react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { fitArtwork, projectArtworkPoint } from "../lib/canvas";
-import { getLaptopView, LAPTOP } from "../lib/laptopGeometry";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  artworkFilterBounds,
+  fitArtwork,
+  projectArtworkPoint,
+} from "../lib/canvas";
+import {
+  getLaptopView,
+  LAPTOP,
+  laptopHandleBounds,
+  projectLaptopEdge,
+} from "../lib/laptopGeometry";
 import type { EditorState } from "../lib/types";
 import { DeviceScreen } from "./DeviceScreen";
-import WindowFrameComponent from "./WindowFrameComponent";
+import WindowFrameComponent, { WINDOW_INSET } from "./WindowFrameComponent";
 
 interface WindowStackComponentProps {
   state: EditorState;
@@ -56,6 +65,7 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
     address: state.address,
     deviceFinish: state.deviceFinish,
     deviceOrientation: state.deviceOrientation,
+    watchBand: state.watchBand,
     reflectionStrength: state.reflectionStrength,
     reflectionAngle: state.reflectionAngle,
     reflectionPosition: state.reflectionPosition,
@@ -109,7 +119,7 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
             <div
               className="flex items-center justify-center p-2 cursor-grab text-primary/80 hover:text-primary transition-colors"
               onPointerDown={onRotateStart}
-              title="Drag to rotate"
+              data-tooltip="Drag to rotate"
             >
               <div className="flex items-center justify-center w-6 h-6 border border-primary/60 bg-background/90 rounded-full shadow-sm md:hover:border-primary pointer-events-none transition-transform hover:scale-110">
                 <RotateCw className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -160,6 +170,12 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
     isDevice,
   );
   const artworkScale = scale * fittedScale;
+  const detailId = useId();
+  const tilted =
+    rotateX !== 0 ||
+    rotateY !== 0 ||
+    (isLaptop && state.laptopLidRotation !== 0);
+  const sharpen = image && (tilted || (rotation + rotateZ) % 90 !== 0);
   // Keep the hit targets in screen pixels, including when a small image is enlarged.
   const handleScale = 1 / (artworkScale * canvasZoom);
   const useAlphaSilhouette =
@@ -200,7 +216,10 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
       return (
         <div
           className="w-full bg-black opacity-50"
-          style={{ height: isDevice ? "100%" : artwork.height }}
+          style={{
+            height: isDevice ? "100%" : image.height,
+            width: isDevice ? "100%" : image.width,
+          }}
         />
       );
     if (isDevice) {
@@ -236,7 +255,26 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
   const spin = `rotate(${rotation}deg) rotateX(${rotateX}deg) rotateY(${rotateY}deg) rotateZ(${rotateZ}deg)`;
   const laptopView = isLaptop ? getLaptopView(state) : undefined;
   const cameraDistance = laptopView?.distance ?? state.perspective;
-  const devicePose = `perspective(${cameraDistance}px) ${spin}`;
+  const closedWatch =
+    frameProps.type === "device-watch" && state.watchBand === "closed";
+  const devicePose = `perspective(${cameraDistance}px) ${spin}${closedWatch ? " translateZ(118px)" : ""}`;
+  const projectedCorners = laptopView
+    ? laptopHandleBounds(laptopView, state, 40 * handleScale)
+    : frameProps.type === "device-watch" && (rotateX || rotateY)
+      ? (closedWatch ? [-110, 118] : [-27, 0]).flatMap((z) =>
+          [-1, 1].flatMap((x) =>
+            [-1, 1].map((y) =>
+              projectArtworkPoint(
+                (x * artwork.width) / 2,
+                (y * artwork.height) / 2,
+                z,
+                state,
+                cameraDistance,
+              ),
+            ),
+          ),
+        )
+      : undefined;
   const layerPose = isDevice
     ? devicePose
     : has3D
@@ -247,7 +285,7 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
     const frame = (
       <WindowFrameComponent
         {...frameProps}
-        transparentImage={hasTransparency}
+        transparentImage={image?.hasTransparency ? image : undefined}
         laptopView={laptopView && { ...laptopView, pose: devicePose }}
         rotateX={rotateX}
         rotateY={rotateY}
@@ -267,7 +305,9 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
               !behind && !useAlphaSilhouette ? shadowString : undefined,
             borderRadius:
               !behind && !useAlphaSilhouette
-                ? frameProps.borderRadius + frameProps.borderWidth
+                ? frameProps.borderRadius +
+                  frameProps.borderWidth +
+                  (frameProps.type === "none" ? 0 : WINDOW_INSET)
                 : undefined,
           }}
         >
@@ -306,14 +346,25 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
           artwork.width / 2,
           artwork.height / 2,
           (px, py) => {
-            // The top handles follow the lid around its bottom edge before the outer pose.
-            const tilt =
-              py < 0 && laptopView
-                ? (laptopView.lidRotation * Math.PI) / 180
-                : 0;
-            const y0 = py + LAPTOP.lidHeight * (1 - Math.cos(tilt));
-            const z0 = -LAPTOP.lidHeight * Math.sin(tilt);
-            return projectArtworkPoint(px, y0, z0, state, cameraDistance);
+            if (projectedCorners) {
+              const xs = projectedCorners.map(({ x }) => x);
+              const ys = projectedCorners.map(({ y }) => y);
+              const left = Math.min(...xs);
+              const right = Math.max(...xs);
+              return {
+                x: px === 0 ? (left + right) / 2 : px < 0 ? left : right,
+                y: py < 0 ? Math.min(...ys) : Math.max(...ys),
+              };
+            }
+            if (laptopView) {
+              return projectLaptopEdge(
+                px,
+                py < 0 ? "lid" : "front",
+                laptopView,
+                state,
+              );
+            }
+            return projectArtworkPoint(px, py, 0, state, cameraDistance);
           },
         )}
       </div>
@@ -327,7 +378,7 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
                 ? "opacity-100"
                 : "opacity-0 group-hover:opacity-100"
           }`}
-          title="Drag to tilt"
+          data-tooltip="Drag to tilt"
           style={{ scale: handleScale }}
           onPointerDown={on3DRotateStart}
         >
@@ -368,12 +419,34 @@ const WindowStackComponent: React.FC<WindowStackComponentProps> = ({
           );
         })}
 
+      {sharpen && (
+        <svg aria-hidden="true" className="absolute size-0">
+          <defs>
+            {/* Restore edge contrast after projection, preserving flat colors and alpha. */}
+            <filter
+              id={detailId}
+              filterUnits="userSpaceOnUse"
+              {...artworkFilterBounds(state, artwork, artworkScale)}
+              colorInterpolationFilters="sRGB"
+            >
+              <feConvolveMatrix
+                order="3"
+                kernelMatrix="0 -1 0 -1 12 -1 0 -1 0"
+                divisor="8"
+                preserveAlpha="true"
+              />
+            </filter>
+          </defs>
+        </svg>
+      )}
       <div
         style={{
-          filter: dropShadowFilter,
+          filter: sharpen
+            ? `${dropShadowFilter ?? ""} url(#${detailId})`
+            : dropShadowFilter,
           isolation: useAlphaSilhouette ? "isolate" : undefined,
         }}
-        className="relative z-10"
+        className={`relative z-10 ${tilted ? "" : "[&_img]:will-change-transform"}`}
       >
         {renderLayer(false)}
       </div>

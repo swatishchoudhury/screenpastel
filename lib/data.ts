@@ -70,6 +70,7 @@ const DEVICE_FINISH_OPTIONS: Record<DeviceFrameType, DeviceFinishOption[]> = {
     { value: "starlight", label: "Starlight", swatch: "#E5DED0" },
     { value: "gold", label: "Gold", swatch: "#D5BEA0" },
     { value: "deep-purple", label: "Deep Purple", swatch: "#594F63" },
+    { value: "burgundy", label: "Burgundy", swatch: "#633643" },
     { value: "sierra-blue", label: "Sierra Blue", swatch: "#A7BED5" },
     { value: "alpine-green", label: "Alpine Green", swatch: "#576C59" },
     { value: "ultramarine", label: "Ultramarine", swatch: "#7888DF" },

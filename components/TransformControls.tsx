@@ -91,7 +91,8 @@ export default function TransformControls({
               variant="outline"
               size="sm"
               className={`w-9 flex-shrink-0 bg-secondary/50 backdrop-blur-sm border-border/50 hover:bg-accent/80 transition-colors ${state.flipX ? "bg-accent text-accent-foreground border-primary/50" : ""}`}
-              title="Flip Horizontal"
+              aria-label="Flip horizontal"
+              data-tooltip=""
               onClick={() =>
                 commit((prev) => ({ ...prev, flipX: !prev.flipX }))
               }
@@ -102,7 +103,8 @@ export default function TransformControls({
               variant="outline"
               size="sm"
               className={`w-9 flex-shrink-0 bg-secondary/50 backdrop-blur-sm border-border/50 hover:bg-accent/80 transition-colors ${state.flipY ? "bg-accent text-accent-foreground border-primary/50" : ""}`}
-              title="Flip Vertical"
+              aria-label="Flip vertical"
+              data-tooltip=""
               onClick={() =>
                 commit((prev) => ({ ...prev, flipY: !prev.flipY }))
               }
@@ -112,6 +114,9 @@ export default function TransformControls({
           </div>
           <CanvasSizeControls
             size={state.canvasSize}
+            onPreview={(canvasSize) =>
+              setState((prev) => ({ ...prev, canvasSize }))
+            }
             onChange={(canvasSize) =>
               commit((prev) => ({ ...prev, canvasSize }))
             }
@@ -140,6 +145,7 @@ export default function TransformControls({
             }
             min={0}
             max={200}
+            inputMax={384}
             unit="px"
             snapPoints={[0, 10, 20, 30, 40, 50, 60, 80, 100, 120, 150, 200]}
             snapThreshold={2}
@@ -238,7 +244,8 @@ export default function TransformControls({
               }
               onClick={() => commit((prev) => ({ ...prev, ...preset.values }))}
               className="group relative flex flex-col items-center p-1.5 rounded-lg border border-border/50 transition-colors bg-secondary/30 hover:bg-accent/50 hover:border-border aria-pressed:bg-accent aria-pressed:border-primary/50 aria-pressed:ring-1 aria-pressed:ring-primary/20"
-              title={preset.name}
+              aria-label={preset.name}
+              data-tooltip=""
             >
               <div
                 className="w-full aspect-square bg-foreground/5 rounded-sm shadow-inner transition-transform group-hover:scale-105 overflow-hidden flex items-center justify-center"

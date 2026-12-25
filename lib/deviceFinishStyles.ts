@@ -91,6 +91,7 @@ const FINISH_STYLES: Record<DeviceFinish, FinishStyle> = {
   starlight: createFinish("#E5DED0", { isLight: true }),
   gold: createFinish("#D5BEA0", { isLight: true, glossy: true }),
   "deep-purple": createFinish("#594F63"),
+  burgundy: createFinish("#633643"),
   "sierra-blue": createFinish("#A7BED5", { isLight: true }),
   "alpine-green": createFinish("#576C59"),
   ultramarine: createFinish("#7888DF", { isLight: false }),

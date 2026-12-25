@@ -217,7 +217,7 @@ export default function WindowControls({
                       <button
                         key={finish.value}
                         type="button"
-                        title={finish.label}
+                        data-tooltip=""
                         aria-label={finish.label}
                         aria-pressed={active}
                         onClick={() =>

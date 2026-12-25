@@ -3,11 +3,13 @@
 import { useLayoutEffect, useRef } from "react";
 import type { DeviceFrameType } from "../lib/data";
 import type { FinishStyle } from "../lib/deviceFinishStyles";
+import { IPHONE } from "../lib/iphoneGeometry";
 import { LAPTOP, LAPTOP_KEYS } from "../lib/laptopGeometry";
 
 type Metal = FinishStyle["edgeRgb"];
 type Part =
   | DeviceFrameType
+  | "iphone-rail"
   | "keyboard"
   | "underside"
   | "laptop-base"
@@ -18,7 +20,7 @@ type Part =
   | "chin";
 
 const faces = {
-  "device-iphone": { radius: 43, rail: 2.8 },
+  "device-iphone": { radius: IPHONE.radius, rail: IPHONE.rim },
   "device-pixel": { radius: 31, rail: 2.1 },
   "device-ipad": { radius: 25, rail: 1.6 },
   "device-watch": { radius: 41, rail: 5.5 },
@@ -95,6 +97,39 @@ function drawSurface(
     ctx.fillStyle = paint;
     ctx.fillRect(0, 0, w, h);
   };
+
+  if (part === "iphone-rail") {
+    // The shell supplies directional lighting. Feather the satin reflection
+    // into the curved corners at each end of the straight section.
+    fill(
+      across([
+        [0, "#ffffff00"],
+        [0.055, "#ffffff43"],
+        [0.14, "#ffffff32"],
+        [0.39, "#ffffff00"],
+        [0.74, "#00000045"],
+        [0.94, "#00000032"],
+        [1, "#00000000"],
+      ]),
+    );
+    grain(ctx, w, h, 0.047);
+    ctx.globalCompositeOperation = "destination-in";
+    fill(
+      across([
+        [0, "#0000"],
+        [0.025, "#000"],
+        [0.975, "#000"],
+        [1, "#0000"],
+      ]),
+    );
+    ctx.globalCompositeOperation = "source-over";
+    const offset = IPHONE.antenna - IPHONE.radius;
+    ctx.fillStyle = "#07050a66";
+    for (const x of [offset, w - offset]) {
+      ctx.fillRect(x - IPHONE.bandWidth / 2, 0, IPHONE.bandWidth, h);
+    }
+    return;
+  }
 
   if (part === "underside") {
     fill(
@@ -223,29 +258,35 @@ function drawSurface(
     return;
   }
   if (part === "upper-band" || part === "lower-band") {
-    if (part === "lower-band") {
+    const lower = part === "lower-band";
+    const center = w / 2;
+    if (lower) {
       ctx.translate(0, h);
       ctx.scale(1, -1);
     }
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0, h);
-    ctx.bezierCurveTo(
-      w * 0.08,
-      h * 0.68,
-      w * 0.07,
-      h * 0.24,
-      w * 0.15,
-      h * 0.1,
-    );
-    ctx.bezierCurveTo(w * 0.23, -1, w * 0.77, -1, w * 0.85, h * 0.1);
-    ctx.bezierCurveTo(w * 0.93, h * 0.24, w * 0.92, h * 0.68, w, h);
+    ctx.moveTo(3, h - 8);
+    ctx.bezierCurveTo(12, h - 28, 10, h - 38, 11, 51);
+    ctx.bezierCurveTo(11, 19, 29, 2, center, 2);
+    ctx.bezierCurveTo(w - 29, 2, w - 11, 19, w - 11, 51);
+    ctx.bezierCurveTo(w - 10, h - 38, w - 12, h - 28, w - 3, h - 8);
     ctx.closePath();
-    ctx.clip();
+    if (lower) {
+      for (let i = 0; i < 7; i++) {
+        const y = 53 + i * 34;
+        ctx.moveTo(center + 7, y);
+        ctx.arc(center, y, 7, 0, Math.PI * 2);
+      }
+    } else {
+      ctx.roundRect(20, 73, w - 40, 16, 8);
+    }
+    ctx.clip("evenodd");
     fill(
       across([
         [0, "#202124"],
-        [0.045, "#47484b"],
-        [0.14, "#36383a"],
+        [0.11, "#47484b"],
+        [0.17, "#36383a"],
         [0.5, "#323335"],
         [0.84, "#292a2c"],
         [0.98, "#1c1d1e"],
@@ -254,14 +295,58 @@ function drawSurface(
     );
     fill(
       down([
-        [0, "#0009"],
-        [0.23, "#0002"],
-        [0.57, "#fff0"],
-        [0.84, "#0001"],
+        [0, "#0004"],
+        [0.09, "#ffffff12"],
+        [0.52, "#fff0"],
+        [0.87, "#0001"],
+        [1 - 12 / h, "#000a"],
         [1, "#000a"],
       ]),
     );
     grain(ctx, w, h, 0.043);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = across([
+      [0, "#fff3"],
+      [0.5, "#fff1"],
+      [1, "#0006"],
+    ]);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#0008";
+    ctx.stroke();
+    if (!lower) {
+      const pin = ctx.createRadialGradient(center - 5, 34, 1, center, 40, 14);
+      ctx.fillStyle = stops(pin, [
+        [0, "#fafafa"],
+        [0.68, "#b4b6ba"],
+        [0.85, "#87898e"],
+        [0.93, "#dedfe0"],
+        [1, "#151619"],
+      ]);
+      ctx.beginPath();
+      ctx.arc(center, 40, 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.roundRect(1, h - 12, w - 2, 12, [6, 6, 1, 1]);
+    ctx.fillStyle = across([
+      [0, metal(-0.45)],
+      [0.04, metal(0.35)],
+      [0.12, metal(-0.1)],
+      [0.88, metal(-0.25)],
+      [0.96, metal(0.18)],
+      [1, metal(-0.55)],
+    ]);
+    ctx.fill();
+    ctx.clip();
+    fill(
+      down([
+        [1 - 12 / h, "#fff5"],
+        [1 - 10 / h, "#fff0"],
+        [1 - 6 / h, "#000a"],
+      ]),
+    );
     return;
   }
   if (part === "stand" || part === "foot" || part === "chin") {
@@ -330,11 +415,32 @@ function drawSurface(
       [0.93, metal(0.07)],
       [1, metal(-0.36)],
     ]);
-  face(0, reflection(-0.4, 0.65));
-  face(rail * 0.16, reflection(-0.62, 1));
-  face(rail * 0.48, reflection(-0.87, 0.78));
-  face(rail * 0.78, reflection(-1.13, 0.55));
-  if (part === "device-iphone" || part === "device-pixel") {
+  if (part === "device-iphone") {
+    face(0, metal(-0.68));
+    face(0.45, reflection(-0.4, 0.28));
+    face(1.1, reflection(-0.62, 0.73));
+    face(1.85, metal(-0.18));
+    face(2.25, metal(-0.57));
+    ctx.fillStyle = "#07050a66";
+    const length = landscape ? w : h;
+    const band = IPHONE.bandWidth;
+    for (const center of [IPHONE.antenna, length - IPHONE.antenna]) {
+      const start = center - band / 2;
+      if (landscape) {
+        ctx.fillRect(start, 0, band, rail);
+        ctx.fillRect(start, h - rail, band, rail);
+      } else {
+        ctx.fillRect(0, start, rail, band);
+        ctx.fillRect(w - rail, start, rail, band);
+      }
+    }
+  } else {
+    face(0, reflection(-0.4, 0.65));
+    face(rail * 0.16, reflection(-0.62, 1));
+    face(rail * 0.48, reflection(-0.87, 0.78));
+    face(rail * 0.78, reflection(-1.13, 0.55));
+  }
+  if (part === "device-pixel") {
     ctx.fillStyle = metal(-0.43);
     for (const fraction of [0.14, 0.86]) {
       if (landscape) {
@@ -363,6 +469,8 @@ function drawSurface(
         ]);
   face(rail + 0.55, glass);
   if (part === "device-iphone") {
+    face(rail + 0.85, "#060608");
+    face(IPHONE.inset - 0.45, "#010102");
     ctx.save();
     ctx.translate(
       landscape ? rail + 1.4 : w / 2,

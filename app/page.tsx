@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   Check,
+  ChevronsLeft,
   Copy,
   Download,
   Frame,
@@ -36,6 +37,7 @@ import About from "../components/About";
 import BackgroundControls from "../components/BackgroundControls";
 import BorderControls from "../components/BorderControls";
 import CropTool from "../components/CropTool";
+import EditorTooltip from "../components/EditorTooltip";
 import {
   type AngleReadout,
   FloatingToolbar,
@@ -101,8 +103,8 @@ const INITIAL_STATE: EditorState = {
     {
       id: "1",
       offsetX: 0,
-      offsetY: 20,
-      blur: 40,
+      offsetY: 7,
+      blur: 14,
       spread: 0,
       color: "#000000",
       opacity: 0.3,
@@ -124,9 +126,10 @@ const INITIAL_STATE: EditorState = {
     blur: 0,
     effect: "default",
   },
-  frameDarkMode: true,
+  frameDarkMode: false,
   deviceFinish: "graphite",
   deviceOrientation: "portrait",
+  watchBand: "open",
   ...DEFAULT_HINGE,
   laptopTiltTarget: "keyboard",
   reflectionStrength: 35,
@@ -171,6 +174,7 @@ function withScreenshot(
 
 export default function ScreenshotEditor() {
   const [activeTab, setActiveTab] = useState<TabType | null>("background");
+  const [lastTab, setLastTab] = useState<TabType>("background");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -659,13 +663,14 @@ export default function ScreenshotEditor() {
   ];
 
   const handleTabClick = (tabId: TabType) => {
+    setLastTab(tabId);
     setActiveTab(activeTab === tabId ? null : tabId);
   };
 
-  const renderTabContent = () => {
-    if (!activeTab) return null;
-
-    switch (activeTab) {
+  const sidebarTab = activeTab ?? lastTab;
+  const sidebarLabel = activeTab ? "Hide sidebar" : "Show sidebar";
+  const renderTabContent = (tab: TabType) => {
+    switch (tab) {
       case "background":
         return (
           <BackgroundControls
@@ -707,24 +712,24 @@ export default function ScreenshotEditor() {
       {!hasCanvas ? (
         <button
           type="button"
-          className={`text-center text-muted-foreground cursor-pointer rounded-xl p-8 transition-all duration-200 ${
+          className={`w-full max-w-full rounded-xl px-4 py-5 text-center text-muted-foreground cursor-pointer transition-colors duration-200 sm:p-8 ${
             isDraggingFile
-              ? "bg-primary/5 border-2 border-dashed border-primary scale-105"
+              ? "bg-primary/5 border-2 border-dashed border-primary"
               : "hover:bg-accent/20"
           }`}
           onClick={openScreenshotPicker}
         >
           <Upload
-            className={`w-16 h-16 mx-auto mb-4 ${isDraggingFile ? "text-primary animate-bounce opacity-100" : "opacity-30"}`}
+            className={`size-10 mx-auto mb-3 sm:size-16 sm:mb-4 ${isDraggingFile ? "text-primary animate-bounce opacity-100" : "opacity-30"}`}
           />
           <span
-            className={`block text-lg font-medium ${isDraggingFile ? "text-primary" : ""}`}
+            className={`block text-balance text-base sm:text-lg font-medium ${isDraggingFile ? "text-primary" : ""}`}
           >
             {isDraggingFile
               ? "Drop image here"
               : "Upload, paste or drop an image to get started"}
           </span>
-          <span className="block text-sm mt-2 text-muted-foreground/60">
+          <span className="mt-2 hidden text-balance text-sm text-muted-foreground/70 md:block">
             Shortcuts: Ctrl+C (Copy), Ctrl+S (Export), Ctrl+V (Paste)
           </span>
         </button>
@@ -927,7 +932,6 @@ export default function ScreenshotEditor() {
               ? "bg-accent text-accent-foreground"
               : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
           }`}
-          title={tab.label}
         >
           <Icon className="w-5 h-5" />
           <span className="text-[10px] font-medium leading-tight">
@@ -956,6 +960,7 @@ export default function ScreenshotEditor() {
 
   return (
     <>
+      <EditorTooltip />
       <div className="h-screen bg-background/80 backdrop-blur-sm text-foreground flex flex-col">
         <header className="relative z-20 border-b border-border/50 bg-background/30 backdrop-blur-md shadow-sm flex-shrink-0">
           <div className="px-1.5 sm:px-6 py-2 flex items-center justify-between">
@@ -988,7 +993,9 @@ export default function ScreenshotEditor() {
                 onClick={undo}
                 disabled={!canUndo}
                 className="text-muted-foreground hover:text-foreground hover:bg-accent disabled:text-muted-foreground/40 px-1 sm:px-2"
-                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+                data-tooltip=""
+                data-shortcut="Ctrl+Z"
               >
                 <Undo2 className="w-4 h-4" />
               </Button>
@@ -997,7 +1004,9 @@ export default function ScreenshotEditor() {
                 onClick={redo}
                 disabled={!canRedo}
                 className="text-muted-foreground hover:text-foreground hover:bg-accent disabled:text-muted-foreground/40 px-1 sm:px-2"
-                title="Redo (Ctrl+Shift+Z)"
+                aria-label="Redo"
+                data-tooltip=""
+                data-shortcut="Ctrl+Shift+Z"
               >
                 <Redo2 className="w-4 h-4" />
               </Button>
@@ -1015,7 +1024,6 @@ export default function ScreenshotEditor() {
                 aria-label={
                   state.image ? "Replace screenshot" : "Upload screenshot"
                 }
-                title={state.image ? "Replace screenshot" : "Upload screenshot"}
                 className="text-muted-foreground hover:text-foreground hover:bg-accent px-1 sm:px-3"
               >
                 {state.image ? <Replace /> : <Upload />}
@@ -1028,7 +1036,7 @@ export default function ScreenshotEditor() {
                   variant="ghost"
                   size="icon"
                   className="w-7 sm:w-9 text-muted-foreground hover:text-destructive"
-                  title={state.image ? "Remove screenshot" : "Start over"}
+                  data-tooltip=""
                   aria-label={state.image ? "Remove screenshot" : "Start over"}
                   onClick={
                     state.image
@@ -1100,24 +1108,49 @@ export default function ScreenshotEditor() {
         )}
 
         <div className="hidden md:flex flex-1 overflow-hidden">
-          <aside className="flex flex-shrink-0 border-r border-border/50 bg-background/30 backdrop-blur-md h-full">
-            <nav className="flex flex-col gap-0.5 p-1.5 w-[72px] border-r border-border/30">
-              {tabs.map((tab) => renderTabButton(tab, "sidebar"))}
-            </nav>
+          <aside className="relative z-10 flex flex-shrink-0 border-r border-border/50 bg-background/30 backdrop-blur-md h-full">
+            <div className="flex w-[72px] flex-col border-r border-border/30">
+              <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
+                {tabs.map((tab) => renderTabButton(tab, "sidebar"))}
+              </nav>
 
-            {activeTab && (
+              <div className="border-t border-border/30 p-1.5">
+                <button
+                  type="button"
+                  data-tooltip=""
+                  aria-label={sidebarLabel}
+                  aria-controls="desktop-inspector"
+                  aria-expanded={!!activeTab}
+                  onClick={() => handleTabClick(sidebarTab)}
+                  className="flex w-full flex-col items-center gap-1.5 rounded-xl px-2 py-3.5 text-muted-foreground transition-all hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronsLeft
+                    className={`size-5 motion-safe:transition-transform motion-safe:duration-200 ${activeTab ? "" : "rotate-180"}`}
+                  />
+                  <span className="text-[10px] font-medium leading-tight">
+                    {activeTab ? "Hide" : "Show"}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="desktop-inspector"
+              inert={!activeTab}
+              className={`relative overflow-hidden motion-safe:transition-[width,opacity,visibility] motion-safe:duration-200 motion-safe:ease-out ${activeTab ? "w-[300px] opacity-100" : "invisible w-0 opacity-0"}`}
+            >
               <div
-                key={activeTab}
-                className="w-[300px] overflow-y-auto sidebar-scroll select-none"
+                key={sidebarTab}
+                className="absolute inset-y-0 right-0 w-[300px] overflow-y-auto sidebar-scroll select-none"
               >
                 <div className="p-4">
-                  <h2 className="text-base font-semibold text-foreground mb-4">
-                    {tabs.find((t) => t.id === activeTab)?.label}
+                  <h2 className="mb-4 text-base font-semibold text-foreground">
+                    {tabs.find((t) => t.id === sidebarTab)?.label}
                   </h2>
-                  {renderTabContent()}
+                  {renderTabContent(sidebarTab)}
                 </div>
               </div>
-            )}
+            </div>
           </aside>
 
           <main className="flex-1 p-8 flex items-center justify-center bg-background/50 backdrop-blur-sm relative overflow-hidden">
@@ -1128,7 +1161,9 @@ export default function ScreenshotEditor() {
               setShowCropTool={setShowCropTool}
             />
             <div
-              className="origin-center shrink-0"
+              className={
+                hasCanvas ? "origin-center shrink-0" : "min-w-0 max-w-full"
+              }
               style={{
                 transform: hasCanvas ? `scale(${canvasZoom})` : "none",
               }}
@@ -1141,7 +1176,9 @@ export default function ScreenshotEditor() {
                 type="button"
                 onClick={() => updateManualZoom((z) => Math.max(0.1, z - 0.1))}
                 className="text-muted-foreground hover:text-foreground transition-colors"
-                title="Zoom Out"
+                aria-label="Zoom out"
+                data-shortcut="−"
+                data-tooltip=""
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -1157,7 +1194,9 @@ export default function ScreenshotEditor() {
                 type="button"
                 onClick={() => updateManualZoom((z) => Math.min(3, z + 0.1))}
                 className="text-muted-foreground hover:text-foreground transition-colors"
-                title="Zoom In"
+                aria-label="Zoom in"
+                data-shortcut="+"
+                data-tooltip=""
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -1165,7 +1204,8 @@ export default function ScreenshotEditor() {
                 type="button"
                 className="text-xs font-medium w-10 text-right cursor-pointer hover:text-primary transition-colors"
                 onClick={() => updateManualZoom(1)}
-                title="Reset zoom"
+                aria-label="Reset zoom"
+                data-tooltip=""
               >
                 {Math.round(canvasZoom * 100)}%
               </button>
@@ -1181,7 +1221,9 @@ export default function ScreenshotEditor() {
             setShowCropTool={setShowCropTool}
           />
           <div
-            className="origin-center shrink-0"
+            className={
+              hasCanvas ? "origin-center shrink-0" : "w-full max-w-sm min-w-0"
+            }
             style={{
               transform: hasCanvas ? `scale(${canvasZoom})` : "none",
             }}
@@ -1302,7 +1344,7 @@ export default function ScreenshotEditor() {
             key={activeTab ?? "none"}
             className="px-4 pb-3 max-h-[50vh] overflow-y-auto sidebar-scroll select-none mobile-controls-content"
           >
-            {activeTab && renderTabContent()}
+            {activeTab && renderTabContent(activeTab)}
           </div>
         </div>
 

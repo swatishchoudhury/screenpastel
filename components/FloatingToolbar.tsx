@@ -42,7 +42,8 @@ export function FloatingToolbar({
         size="sm"
         className="text-muted-foreground hover:text-foreground hover:bg-accent/50 w-8 h-8 p-0 rounded-full"
         onClick={() => setShowCropTool(true)}
-        title="Crop image"
+        aria-label="Crop image"
+        data-tooltip=""
       >
         <Crop className="w-4 h-4" />
       </Button>
@@ -53,7 +54,8 @@ export function FloatingToolbar({
             variant="ghost"
             size="sm"
             className="text-muted-foreground hover:text-foreground hover:bg-accent/50 w-8 h-8 p-0 rounded-full"
-            title="Flip options"
+            aria-label="Flip options"
+            data-tooltip=""
           >
             <FlipHorizontal className="w-4 h-4" />
           </Button>

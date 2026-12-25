@@ -33,7 +33,6 @@ export default function GradientCard({
           <div
             className="w-full aspect-[5/3] md:aspect-[4/3] rounded relative overflow-hidden transition-all"
             style={{ background: gradient }}
-            title={label}
           >
             {isSelected && (
               <div className="absolute inset-0 flex items-center justify-center">
@@ -56,7 +55,8 @@ export default function GradientCard({
           size="icon"
           variant="destructive"
           className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full shadow-md z-10 cursor-pointer opacity-0 group-hover/theme:opacity-100 transition-opacity"
-          title="Delete Theme"
+          aria-label="Delete theme"
+          data-tooltip=""
         >
           <Trash2 className="size-[11px]" />
         </Button>

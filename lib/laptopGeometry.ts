@@ -1,3 +1,4 @@
+import { projectArtworkPoint } from "./canvas";
 import type { EditorState } from "./types";
 
 const width = 460;
@@ -57,6 +58,56 @@ export type LaptopView = {
   deck: "keyboard" | "underside" | null;
   showLip: boolean;
 };
+
+type Pose = Pick<EditorState, "rotation" | "rotateX" | "rotateY" | "rotateZ">;
+
+export function projectLaptopEdge(
+  x: number,
+  edge: "lid" | "hinge" | "front",
+  view: LaptopView,
+  pose: Pose,
+) {
+  const lid = edge === "lid";
+  const angle = (lid ? view.lidRotation : view.deckRotation) * radians;
+  const along = lid
+    ? -LAPTOP.lidHeight
+    : edge === "front"
+      ? LAPTOP.deckDepth
+      : 0;
+  const depth = lid ? 0 : LAPTOP.baseThickness;
+  const hingeY = (LAPTOP.lidHeight - LAPTOP.baseThickness) / 2;
+  return projectArtworkPoint(
+    x,
+    hingeY + along * Math.cos(angle) + depth * Math.sin(angle),
+    along * Math.sin(angle) - depth * Math.cos(angle),
+    pose,
+    view.distance,
+  );
+}
+
+export function laptopHandleBounds(
+  view: LaptopView,
+  pose: Pose,
+  hitSize: number,
+) {
+  const pair = (edge: "lid" | "hinge" | "front") =>
+    [-LAPTOP.width / 2, LAPTOP.width / 2].map((x) =>
+      projectLaptopEdge(x, edge, view, pose),
+    );
+  const lid = pair("lid");
+  const front = pair("front");
+  const dx = lid[1].x - lid[0].x;
+  const dy = lid[1].y - lid[0].y;
+  const width = Math.hypot(dx, dy);
+  const clearsLid = front.every(
+    ({ x, y }) => dx * (y - lid[0].y) - dy * (x - lid[0].x) >= hitSize * width,
+  );
+  const clearsTilt = [...lid, ...front].every(
+    ({ x, y }) => Math.hypot(x, y) >= hitSize,
+  );
+  if (width >= hitSize && clearsLid && clearsTilt) return;
+  return [...lid, ...pair("hinge"), ...front];
+}
 
 export function setLaptopTilt(state: EditorState, angle: number): EditorState {
   const delta = angle - state.laptopScreenTilt;

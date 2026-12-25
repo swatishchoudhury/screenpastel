@@ -1,9 +1,16 @@
+import { Globe, Minus, Square, X } from "lucide-react";
 import type React from "react";
 import { useId } from "react";
 import { FINISH_STYLES } from "../lib/deviceFinishStyles";
+import { IPHONE } from "../lib/iphoneGeometry";
 import { LAPTOP, type LaptopView } from "../lib/laptopGeometry";
-import type { DeviceFinish, DeviceOrientation } from "../lib/types";
+import type {
+  DeviceFinish,
+  DeviceOrientation,
+  EditorState,
+} from "../lib/types";
 import { HardwareSurface } from "./HardwareSurface";
+import { IPhoneCamera, IPhoneRail } from "./IPhoneHardware";
 import { ShellDepth } from "./ShellDepth";
 
 function LaptopPorts({ side }: { side: "left" | "right" }) {
@@ -37,66 +44,37 @@ function LaptopPorts({ side }: { side: "left" | "right" }) {
   );
 }
 
-function ChargingEdge({
-  depth,
-  landscape,
-  speakerCount = 4,
-  slots = false,
-}: {
-  depth: number;
-  landscape: boolean;
-  speakerCount?: number;
-  slots?: boolean;
-}) {
+function ChargingEdge({ device }: { device: string }) {
   const hole =
     "rounded-full bg-[#15161a] shadow-[inset_0_0.5px_0.5px_#000,0_0.5px_0.5px_#ffffff66]";
-  const speakerGroup = (
-    <div
-      className={`flex items-center ${landscape ? "flex-col gap-[3px]" : "gap-[3px]"}`}
-    >
-      {slots ? (
-        <i
-          className={`${hole} ${landscape ? "w-[2.5px] h-[14px]" : "w-[14px] h-[2.5px]"}`}
-        />
-      ) : (
-        <i
-          style={{
-            width: landscape ? 2.5 : speakerCount * 5.5 - 3,
-            height: landscape ? speakerCount * 5.5 - 3 : 2.5,
-            background:
-              "radial-gradient(circle at 1.25px 1.25px, #15161a 1px, transparent 1.4px) 0 0 / 5.5px 5.5px",
-          }}
-        />
-      )}
-    </div>
-  );
-
-  return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute flex items-center justify-center ${
-        landscape
-          ? "right-[-0.1px] top-1/2 flex-col gap-[10px]"
-          : "bottom-[-0.1px] left-1/2 gap-[10px]"
-      }`}
-      style={{
-        width: landscape ? depth : undefined,
-        height: landscape ? undefined : depth,
-        transform: landscape
-          ? `translate(50%, -50%) translateZ(${-depth / 2}px) rotateY(90deg)`
-          : `translate(-50%, 50%) translateZ(${-depth / 2}px) rotateX(90deg)`,
-      }}
-    >
-      {speakerGroup}
-      <i
-        className={`rounded-full bg-[#121317] ring-[0.6px] ring-white/20 shadow-[inset_0_1px_1.5px_#000] ${
-          landscape ? "w-[4.5px] h-[14px]" : "w-[14px] h-[4.5px]"
-        }`}
+  const speakers =
+    device === "device-pixel" ? (
+      <span className={`${hole} h-[2.5px] w-[14px]`} />
+    ) : (
+      <span
+        className={device === "device-ipad" ? "w-[25px]" : "w-[19.5px]"}
+        style={{
+          height: 2.5,
+          background:
+            "radial-gradient(circle at 1.25px 1.25px, #111216 1px, transparent 1.4px) 0 0 / 5.5px 5.5px",
+          filter: "drop-shadow(0 .5px .3px #fff5)",
+        }}
       />
-      {speakerGroup}
-    </div>
+    );
+  return (
+    <span className="absolute inset-0 flex items-center justify-center gap-[10px]">
+      {speakers}
+      <span
+        className={`${hole} grid place-items-center h-[4.5px] w-[14px] ring-[0.6px] ring-white/20`}
+      >
+        <span className="w-2 h-px bg-white/30" />
+      </span>
+      {speakers}
+    </span>
   );
 }
+
+export const WINDOW_INSET = 7;
 
 const WindowFrameComponent = ({
   type,
@@ -108,6 +86,7 @@ const WindowFrameComponent = ({
   address,
   deviceFinish = "graphite",
   deviceOrientation = "portrait",
+  watchBand = "open",
   reflectionStrength = 35,
   reflectionAngle = 120,
   reflectionPosition = 32,
@@ -115,7 +94,7 @@ const WindowFrameComponent = ({
   rotateY = 0,
   rotateZ = 0,
   laptopView,
-  transparentImage = false,
+  transparentImage,
 }: {
   type: string;
   children: React.ReactNode;
@@ -126,6 +105,7 @@ const WindowFrameComponent = ({
   address: string;
   deviceFinish?: DeviceFinish;
   deviceOrientation?: DeviceOrientation;
+  watchBand?: EditorState["watchBand"];
   reflectionStrength?: number;
   reflectionAngle?: number;
   reflectionPosition?: number;
@@ -133,98 +113,45 @@ const WindowFrameComponent = ({
   rotateY?: number;
   rotateZ?: number;
   laptopView?: LaptopView & { pose: string };
-  transparentImage?: boolean;
+  transparentImage?: { width: number; height: number };
 }) => {
   const borderFilterId = useId();
   const renderTitleBar = () => {
-    if (type === "macos") {
-      return (
-        <div
-          className={`flex items-center px-3 py-1.5 ${darkMode ? "bg-[#2d2d2d]" : "bg-[#ececec]"}`}
-        >
-          <div className="flex gap-2">
-            <div className="w-3 h-3 rounded-full bg-[#ff5f57]"></div>
-            <div className="w-3 h-3 rounded-full bg-[#febc2e]"></div>
-            <div className="w-3 h-3 rounded-full bg-[#28c840]"></div>
+    const unified = type === "macos-unified";
+    return (
+      <div
+        aria-hidden="true"
+        className={`flex items-center gap-3 overflow-hidden ${type === "browser" ? "h-10" : "h-8"} ${darkMode ? "text-neutral-200" : "text-neutral-700"}`}
+        style={{
+          contain: "inline-size",
+          paddingInline: `min(35%, ${Math.max(8, borderRadius - 12)}px)`,
+        }}
+      >
+        {type === "windows" ? (
+          <div className="ml-auto flex items-center gap-6 pr-1">
+            <Minus className="size-3.5" />
+            <Square className="size-2.5" />
+            <X className="size-3.5" />
           </div>
-        </div>
-      );
-    }
-
-    if (type === "windows") {
-      return (
-        <div
-          className={`flex items-center justify-end px-3 py-1.5 ${darkMode ? "bg-[#202020]" : "bg-[#f3f3f3]"} border-b ${darkMode ? "border-[#2d2d2d]" : "border-[#e0e0e0]"}`}
-        >
-          <div className="flex gap-0">
-            <div
-              className={`flex items-center justify-center w-10 h-6 hover:bg-opacity-10 ${darkMode ? "hover:bg-white" : "hover:bg-black"} transition-colors`}
-            >
-              <div
-                className={`w-2 h-[1px] ${darkMode ? "bg-white" : "bg-black"}`}
-              ></div>
-            </div>
-            <div
-              className={`flex items-center justify-center w-10 h-6 hover:bg-opacity-10 ${darkMode ? "hover:bg-white" : "hover:bg-black"} transition-colors`}
-            >
-              <div
-                className={`w-2 h-2 border ${darkMode ? "border-white" : "border-black"}`}
-              ></div>
-            </div>
-            <div className="flex items-center justify-center w-10 h-6 hover:bg-[#c42b1c] transition-colors group">
-              <svg
-                aria-hidden="true"
-                className={`w-2 h-2 ${darkMode ? "stroke-white" : "stroke-black"} group-hover:stroke-white`}
-                viewBox="0 0 10 10"
-              >
-                <path
-                  d="M 0 0 L 10 10 M 10 0 L 0 10"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (type === "browser") {
-      return (
-        <div className={`${darkMode ? "bg-[#2d2d2d]" : "bg-[#f5f5f5]"}`}>
+        ) : (
           <div
-            className={`flex items-center px-3 py-1.5 border-b ${darkMode ? "border-[#3d3d3d]" : "border-[#e0e0e0]"}`}
+            className={`flex shrink-0 gap-1.5 ${unified ? "*:bg-current opacity-40" : ""}`}
           >
-            <div className="flex gap-2 mr-4">
-              <div className="w-3 h-3 rounded-full bg-[#ff5f57]"></div>
-              <div className="w-3 h-3 rounded-full bg-[#febc2e]"></div>
-              <div className="w-3 h-3 rounded-full bg-[#28c840]"></div>
-            </div>
-            <div
-              className={`flex-1 h-6 rounded-md ${darkMode ? "bg-[#1e1e1e]" : "bg-white"} px-3 flex items-center text-xs ${darkMode ? "text-gray-400" : "text-gray-600"}`}
-            >
-              <span>{address}</span>
-            </div>
+            <span className="size-2.5 rounded-full bg-[#ff6059]" />
+            <span className="size-2.5 rounded-full bg-[#ffbd44]" />
+            <span className="size-2.5 rounded-full bg-[#28c840]" />
           </div>
-        </div>
-      );
-    }
-
-    if (type === "macos-unified") {
-      return (
-        <div
-          className={`flex items-center px-3 py-1.5 ${darkMode ? "bg-[#2d2d2d]" : "bg-[#ececec]"}`}
-        >
-          <div className="flex gap-2">
-            <div className="w-3 h-3 rounded-full bg-[#a8a8a8]"></div>
-            <div className="w-3 h-3 rounded-full bg-[#a8a8a8]"></div>
-            <div className="w-3 h-3 rounded-full bg-[#a8a8a8]"></div>
+        )}
+        {type === "browser" && (
+          <div
+            className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1 text-xs ${darkMode ? "bg-white/10" : "bg-black/5"}`}
+          >
+            <Globe className="size-3 shrink-0 opacity-60" />
+            <span className="truncate">{address}</span>
           </div>
-        </div>
-      );
-    }
-
-    return null;
+        )}
+      </div>
+    );
   };
 
   const renderDeviceFrame = () => {
@@ -240,6 +167,66 @@ const WindowFrameComponent = ({
       backfaceVisibility: "hidden",
       isolation: "isolate",
     };
+    const sideButton = (offset: number, width: number, reverse = false) => (
+      <span
+        className="absolute top-1/2 rounded-full bg-black/50 shadow-[0_0_1px_#0009]"
+        style={{
+          [reverse ? "right" : "left"]: offset,
+          width,
+          height: "40%",
+          transform: "translateY(-50%)",
+          transformStyle: "preserve-3d",
+        }}
+      >
+        <span
+          className="absolute inset-x-px top-0 h-[1.5px] origin-top bg-black/60"
+          style={{ transform: "rotateX(90deg)" }}
+        />
+        <span
+          className="absolute inset-x-px bottom-0 h-[1.5px] origin-bottom"
+          style={{ transform: "rotateX(-90deg)", background: finish.buttonBg }}
+        />
+        <span
+          className="absolute inset-0 rounded-full"
+          style={{
+            background: `linear-gradient(#0005, #fff3 34%, transparent 65%, #0005), ${finish.buttonBg}`,
+            boxShadow: "inset 0 0 1px #0009, inset 0 -1px 1px #fff6",
+            transform: "translateZ(1.5px)",
+          }}
+        />
+      </span>
+    );
+    const deviceRails = () => {
+      if (type === "device-watch") return { right: sideButton(66, 22) };
+      if (
+        type !== "device-iphone" &&
+        type !== "device-pixel" &&
+        type !== "device-ipad"
+      )
+        return;
+      const top = type === "device-ipad" && sideButton(13, 22, true);
+      const right =
+        type === "device-iphone" ? (
+          <IPhoneRail finish={finish} />
+        ) : type === "device-pixel" ? (
+          <>
+            {sideButton(80, 22)}
+            {sideButton(132, 33)}
+          </>
+        ) : (
+          <>
+            {sideButton(32, 18)}
+            {sideButton(62, 18)}
+          </>
+        );
+      const bottom = <ChargingEdge device={type} />;
+      const left = type === "device-iphone" && (
+        <IPhoneRail finish={finish} volume />
+      );
+      return isLandscape
+        ? { top: right, right: bottom, bottom: left, left: top }
+        : { top, right, bottom, left };
+    };
     const shellDepth = (
       depth: number,
       radius: number,
@@ -247,6 +234,8 @@ const WindowFrameComponent = ({
       pitch = rotateX,
     ) => (
       <ShellDepth
+        rails={deviceRails()}
+        satin={type === "device-iphone"}
         depth={depth}
         radius={radius}
         bottomRadius={bottomRadius}
@@ -283,93 +272,41 @@ const WindowFrameComponent = ({
       background:
         "radial-gradient(ellipse at 35% 27%, #9facbd 0%, #486278 9%, transparent 23%), radial-gradient(circle at 58% 62%, #20314b 0%, #0a131e 37%, #030407 65%, #252930 81%, #090a0b 100%)",
     };
-    const keyStyle = {
-      background: `linear-gradient(${isLandscape ? 0 : 90}deg, #0007, #fff4 34%, #fff0 65%, #0004), ${finish.buttonBg}`,
-      boxShadow: "inset 0 .5px .5px #fff5, inset 0 -.5px .5px #0008",
-      transform: `translateZ(-8px) ${isLandscape ? "rotateX(62deg)" : "rotateY(62deg)"}`,
-    };
 
     if (type === "device-iphone") {
+      const { width, height, depth, radius, inset } = IPHONE;
       return (
         <div
-          className={`relative ${
-            isLandscape ? "w-[456px] h-[220px]" : "w-[220px] h-[456px]"
-          }`}
-          style={{ transformStyle: "preserve-3d" }}
+          className="relative"
+          style={{
+            width: isLandscape ? height : width,
+            height: isLandscape ? width : height,
+            transformStyle: "preserve-3d",
+          }}
         >
-          {shellDepth(20, 44)}
-          <ChargingEdge depth={20} landscape={isLandscape} speakerCount={4} />
+          {shellDepth(depth, radius)}
           <div
-            className="absolute inset-0 rounded-[44px] border"
-            style={frontFaceStyle}
+            className="absolute inset-0"
+            style={{
+              ...frontFaceStyle,
+              borderRadius: radius,
+              background: "#09080a",
+            }}
           >
             <HardwareSurface
               part={type}
               rgb={finish.edgeRgb}
               landscape={isLandscape}
             />
-            <div className="absolute inset-[8px] rounded-[35px] overflow-hidden bg-[#08090b] flex items-center justify-center">
+            <div
+              className="absolute overflow-hidden bg-[#08090b] flex items-center justify-center"
+              style={{ inset, borderRadius: radius - inset }}
+            >
               {children}
               {screenGlare}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute z-20 rounded-full bg-[#050507] flex items-center justify-end ${
-                  isLandscape
-                    ? "left-[5px] top-1/2 -translate-y-1/2 w-[13px] h-[48px] flex-col pb-[4px]"
-                    : "top-[5px] left-1/2 -translate-x-1/2 w-[48px] h-[13px] pr-[4px]"
-                }`}
-              >
-                <span className="size-[5px] rounded-full" style={lensStyle} />
-              </div>
+              <IPhoneCamera landscape={isLandscape} />
             </div>
           </div>
-          {isLandscape ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[2.5px] left-[20%] h-[2px] w-[12px] rounded-b-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[2.5px] left-[30%] h-[2px] w-[24px] rounded-b-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[2.5px] left-[40%] h-[2px] w-[24px] rounded-b-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] left-[28%] h-[2px] w-[34px] rounded-t-sm"
-                style={keyStyle}
-              />
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -left-[2.5px] top-[20%] w-[2px] h-[12px] rounded-l-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -left-[2.5px] top-[30%] w-[2px] h-[24px] rounded-l-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -left-[2.5px] top-[40%] w-[2px] h-[24px] rounded-l-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-[2.5px] top-[28%] w-[2px] h-[34px] rounded-r-sm"
-                style={keyStyle}
-              />
-            </>
-          )}
         </div>
       );
     }
@@ -383,7 +320,6 @@ const WindowFrameComponent = ({
           style={{ transformStyle: "preserve-3d" }}
         >
           {shellDepth(21, 32)}
-          <ChargingEdge depth={21} landscape={isLandscape} slots />
           <div
             className="absolute inset-0 rounded-[32px] border"
             style={frontFaceStyle}
@@ -407,33 +343,6 @@ const WindowFrameComponent = ({
               />
             </div>
           </div>
-          {isLandscape ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] left-[24%] h-[2px] w-[22px] rounded-t-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] left-[36%] h-[2px] w-[33px] rounded-t-sm"
-                style={keyStyle}
-              />
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -right-[2.5px] top-[24%] w-[2px] h-[22px] rounded-r-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-[2.5px] top-[35%] w-[2px] h-[33px] rounded-r-sm"
-                style={keyStyle}
-              />
-            </>
-          )}
         </div>
       );
     }
@@ -447,44 +356,7 @@ const WindowFrameComponent = ({
           style={{ transformStyle: "preserve-3d" }}
         >
           {shellDepth(9, 26)}
-          <ChargingEdge depth={9} landscape={isLandscape} speakerCount={5} />
-          {isLandscape ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] right-[18%] h-[2px] w-[18px] rounded-t-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] right-[26%] h-[2px] w-[18px] rounded-t-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -left-[2.5px] top-[14%] w-[2px] h-[22px] rounded-l-sm"
-                style={keyStyle}
-              />
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute -right-[2.5px] top-[16%] w-[2px] h-[18px] rounded-r-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -right-[2.5px] top-[24%] w-[2px] h-[18px] rounded-r-sm"
-                style={keyStyle}
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-[2.5px] right-[14%] h-[2px] w-[22px] rounded-t-sm"
-                style={keyStyle}
-              />
-            </>
-          )}
+
           <div
             className="absolute inset-0 rounded-[26px] border"
             style={frontFaceStyle}
@@ -505,18 +377,92 @@ const WindowFrameComponent = ({
     }
 
     if (type === "device-watch") {
-      return (
-        <div
-          className="relative inline-flex flex-col items-center"
-          style={{ transformStyle: "preserve-3d" }}
-        >
+      const closed = watchBand === "closed";
+      const band = (lower: boolean) => {
+        const part = lower ? "lower-band" : "upper-band";
+        return (
           <div
             aria-hidden="true"
-            className="relative h-[41px] w-[106px]"
-            style={{ transform: "translateZ(-14px)" }}
+            className="relative w-[116px]"
+            style={{
+              height: lower ? 362 : 278,
+              transform: "translateZ(-8px)",
+              transformStyle: "preserve-3d",
+            }}
           >
-            <HardwareSurface part="upper-band" rgb={finish.edgeRgb} />
+            <div
+              className="absolute inset-x-[11px] inset-y-[2px]"
+              style={{ transformStyle: "preserve-3d" }}
+            >
+              <ShellDepth
+                hollow
+                depth={11}
+                radius={lower ? 0 : 47}
+                bottomRadius={lower ? 47 : 0}
+                pitch={rotateX}
+                yaw={rotateY}
+                roll={rotateZ}
+                rgb={[45, 46, 49]}
+              />
+            </div>
+            <div
+              className="absolute inset-0 brightness-75"
+              style={{ transform: "translateZ(-11px)" }}
+            >
+              <HardwareSurface part={part} rgb={finish.edgeRgb} />
+            </div>
+            <HardwareSurface part={part} rgb={finish.edgeRgb} />
           </div>
+        );
+      };
+      return (
+        <div
+          className="relative inline-flex flex-col items-center justify-center"
+          style={{
+            transformStyle: "preserve-3d",
+            height: closed ? 350 : undefined,
+          }}
+        >
+          {closed ? (
+            <div
+              aria-hidden="true"
+              className="absolute h-[350px] w-[220px]"
+              style={{
+                transformStyle: "preserve-3d",
+                transform: "translate3d(47px,0,-118px) rotateY(90deg)",
+              }}
+            >
+              {[0, 11].map((inset) => (
+                <div
+                  key={inset}
+                  className="absolute"
+                  style={{ inset, transformStyle: "preserve-3d" }}
+                >
+                  <ShellDepth
+                    hollow
+                    depth={94}
+                    radius={78 - inset}
+                    pitch={rotateX}
+                    yaw={rotateY + 90}
+                    roll={rotateZ}
+                    rgb={inset ? [30, 31, 33] : [52, 53, 56]}
+                  />
+                </div>
+              ))}
+              {[0, -94].map((z) => (
+                <div
+                  key={z}
+                  className="absolute inset-0 rounded-[78px] border-[11px] border-[#343538]"
+                  style={{
+                    transform: `translateZ(${z}px)`,
+                    boxShadow: "inset 0 0 0 1px #191a1c, 0 0 0 0.5px #17181b",
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            band(false)
+          )}
           <div
             className="relative w-[176px] h-[207px] -my-1.5 z-10"
             style={{ transformStyle: "preserve-3d" }}
@@ -546,26 +492,15 @@ const WindowFrameComponent = ({
             </div>
             <span
               aria-hidden="true"
-              className="absolute -right-[7px] top-[25%] w-[7px] h-[26px] rounded-r-[3px]"
+              className="absolute -right-[6px] top-[25%] w-[8px] h-[26px] rounded-r-[3px]"
               style={{
                 background: `repeating-linear-gradient(0deg, #0006 0 .7px, #fff3 1px, transparent 1.8px), linear-gradient(90deg, #0007, #fff3 50%, #0003), ${finish.buttonBg}`,
                 boxShadow: "inset -1px 0 1px #0006",
                 transform: "translateZ(-11px) rotateY(45deg)",
               }}
             />
-            <span
-              aria-hidden="true"
-              className="absolute -right-[2.5px] top-[52%] w-[2px] h-[22px] rounded-r-sm"
-              style={keyStyle}
-            />
           </div>
-          <div
-            aria-hidden="true"
-            className="relative h-[41px] w-[106px]"
-            style={{ transform: "translateZ(-14px)" }}
-          >
-            <HardwareSurface part="lower-band" rgb={finish.edgeRgb} />
-          </div>
+          {!closed && band(true)}
         </div>
       );
     }
@@ -756,10 +691,11 @@ const WindowFrameComponent = ({
             <defs>
               <filter
                 id={borderFilterId}
-                x="-50%"
-                y="-50%"
-                width="200%"
-                height="200%"
+                filterUnits="userSpaceOnUse"
+                x={-borderWidth}
+                y={-borderWidth}
+                width={transparentImage.width + 2 * borderWidth}
+                height={transparentImage.height + 2 * borderWidth}
               >
                 <feMorphology
                   in="SourceAlpha"
@@ -793,18 +729,30 @@ const WindowFrameComponent = ({
     );
   }
 
+  const framed = type !== "none";
+  const inset = framed ? WINDOW_INSET : 0;
   return (
     <div
       style={{
-        borderRadius: `${borderRadius + borderWidth}px`,
+        borderRadius: borderRadius + borderWidth + inset,
         border:
           borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : undefined,
         overflow: "hidden",
-        backgroundColor: "transparent",
+        backgroundColor: framed
+          ? darkMode
+            ? "#252528"
+            : "#fff"
+          : "transparent",
+        padding: `0 ${inset}px ${inset}px`,
+        boxShadow: framed
+          ? `inset 0 0 0 1px ${darkMode ? "#ffffff20" : "#00000014"}`
+          : undefined,
       }}
     >
-      {type !== "none" && renderTitleBar()}
-      <div>{children}</div>
+      {framed && renderTitleBar()}
+      <div style={framed ? { borderRadius, overflow: "hidden" } : undefined}>
+        {children}
+      </div>
     </div>
   );
 };
