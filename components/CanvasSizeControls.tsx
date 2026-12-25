@@ -12,7 +12,7 @@ import {
   DEFAULT_CANVAS,
   MAX_CANVAS_EDGE,
 } from "../lib/canvas";
-import { NumericInput } from "./NumericInput";
+import { NumericControl, NumericInput, NumericScrubArea } from "./NumericInput";
 
 const presets = [
   { name: "Classic", ratio: "4:3", ...DEFAULT_CANVAS },
@@ -26,39 +26,52 @@ const presets = [
 function Dimension({
   label,
   value,
+  onPreview,
   onCommit,
 }: {
   label: string;
   value: number;
+  onPreview?: (value: number) => void;
   onCommit: (value: number) => void;
 }) {
   const id = useId();
   return (
-    <label
-      htmlFor={id}
-      className="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-md border border-border/60 bg-secondary/50 px-2 text-xs text-muted-foreground focus-within:ring-1 focus-within:ring-primary"
+    <NumericControl
+      value={value}
+      min={1}
+      max={MAX_CANVAS_EDGE}
+      onPreview={onPreview}
+      onCommit={onCommit}
     >
-      <span aria-hidden="true">{label[0]}</span>
-      <NumericInput
-        id={id}
-        label={`Canvas ${label.toLowerCase()} in pixels`}
-        value={value}
-        min={1}
-        max={MAX_CANVAS_EDGE}
-        onCommit={onCommit}
-        className="min-w-0 flex-1 bg-transparent text-center text-sm tabular-nums text-foreground outline-none aria-invalid:text-destructive"
-      />
-      <span aria-hidden="true">px</span>
-    </label>
+      <label
+        htmlFor={id}
+        className="flex h-9 min-w-0 flex-1 items-center gap-1 rounded-md border border-border/60 bg-secondary/50 px-2 text-xs text-muted-foreground focus-within:ring-1 focus-within:ring-primary"
+      >
+        <NumericScrubArea asChild>
+          <span aria-hidden="true" className="-mx-0.5 px-0.5 py-1">
+            {label[0]}
+          </span>
+        </NumericScrubArea>
+        <NumericInput
+          id={id}
+          label={`Canvas ${label.toLowerCase()} in pixels`}
+          wrapperClassName="min-w-0 flex-1"
+          className="w-full min-w-0 bg-transparent text-center text-sm tabular-nums text-foreground outline-none aria-invalid:text-destructive"
+        />
+        <span aria-hidden="true">px</span>
+      </label>
+    </NumericControl>
   );
 }
 
 export function CanvasSizeControls({
   size,
   onChange,
+  onPreview,
 }: {
   size: CanvasSize;
   onChange: (size: CanvasSize) => void;
+  onPreview?: (size: CanvasSize) => void;
 }) {
   const { width, height } = size;
   const active = presets.find((p) => p.width === width && p.height === height);
@@ -98,13 +111,18 @@ export function CanvasSizeControls({
         <Dimension
           label="Width"
           value={width}
+          onPreview={
+            onPreview
+              ? (value) => onPreview({ width: value, height })
+              : undefined
+          }
           onCommit={(value) => onChange({ width: value, height })}
         />
         <Button
           variant="ghost"
           size="icon"
           className="size-8 shrink-0 text-muted-foreground"
-          title="Swap width and height"
+          data-tooltip=""
           aria-label="Swap width and height"
           disabled={width === height}
           onClick={() => onChange({ width: height, height: width })}
@@ -114,6 +132,11 @@ export function CanvasSizeControls({
         <Dimension
           label="Height"
           value={height}
+          onPreview={
+            onPreview
+              ? (value) => onPreview({ width, height: value })
+              : undefined
+          }
           onCommit={(value) => onChange({ width, height: value })}
         />
       </div>

@@ -1,11 +1,33 @@
 import { expect, test } from "bun:test";
 import {
+  artworkFilterBounds,
   DEFAULT_CANVAS,
   fitArtwork,
   previewSize,
   projectArtworkPoint,
   scaleByDistance,
 } from "../lib/canvas";
+
+test("the sharpening region covers the canvas after moving and scaling", () => {
+  const artwork = { width: 320, height: 480 };
+  const canvasSize = { width: 911, height: 1237 };
+  const canvas = previewSize(canvasSize);
+  const positionX = 85;
+  const positionY = -72;
+  for (const scale of [0.2, 1, 2.75]) {
+    const bounds = artworkFilterBounds(
+      { canvasSize, positionX, positionY },
+      artwork,
+      scale,
+    );
+    const left = (bounds.x - artwork.width / 2) * scale + positionX;
+    const top = (bounds.y - artwork.height / 2) * scale + positionY;
+    expect(left).toBeLessThan(-canvas.width / 2);
+    expect(top).toBeLessThan(-canvas.height / 2);
+    expect(left + bounds.width * scale).toBeGreaterThan(canvas.width / 2);
+    expect(top + bounds.height * scale).toBeGreaterThan(canvas.height / 2);
+  }
+});
 
 test("projected width accounts for near and far edges as a screen turns", () => {
   const width = (rotateY) => {

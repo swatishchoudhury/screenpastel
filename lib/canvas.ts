@@ -12,6 +12,28 @@ export function previewSize({ width, height }: CanvasSize): CanvasSize {
   return { width: width / 4, height: height / 4 };
 }
 
+// A rotated frame and its shadow can extend well outside the original box.
+// Map the visible canvas back into the filter's local coordinates, leaving
+// room for the neighboring pixels sampled by the sharpening kernel.
+export function artworkFilterBounds(
+  {
+    canvasSize,
+    positionX,
+    positionY,
+  }: Pick<EditorState, "canvasSize" | "positionX" | "positionY">,
+  artwork: CanvasSize,
+  scale: number,
+) {
+  const canvas = previewSize(canvasSize);
+  const margin = 2;
+  return {
+    x: artwork.width / 2 - (canvas.width / 2 + positionX + margin) / scale,
+    y: artwork.height / 2 - (canvas.height / 2 + positionY + margin) / scale,
+    width: (canvas.width + 2 * margin) / scale,
+    height: (canvas.height + 2 * margin) / scale,
+  };
+}
+
 // Match CSS perspective() rotate() rotateX() rotateY() rotateZ() from right to left.
 export function projectArtworkPoint(
   x: number,

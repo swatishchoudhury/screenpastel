@@ -57,13 +57,14 @@ function Segments<T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            title={option.title}
+            data-tooltip={option.title}
             className="flex-1 cursor-pointer"
           >
             <input
               type="radio"
               name={name}
               value={option.value}
+              aria-description={option.title}
               checked={option.value === value}
               onChange={() => onChange(option.value)}
               className="peer sr-only"
@@ -88,6 +89,21 @@ export function MockupOptions({ state, setState, commit }: Props) {
 
   return (
     <>
+      {state.frame.type === "device-watch" && (
+        <Segments
+          label="Watch band"
+          options={[
+            { value: "open", label: "Open", title: "Show the full strap" },
+            {
+              value: "closed",
+              label: "Closed",
+              title: "Show the fastened band",
+            },
+          ]}
+          value={state.watchBand}
+          onChange={(watchBand) => commit((prev) => ({ ...prev, watchBand }))}
+        />
+      )}
       <div className="space-y-3">
         <Segments
           label="Screenshot framing"

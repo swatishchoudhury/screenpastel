@@ -6,7 +6,7 @@ import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import type { GradientConfig, GradientStop } from "@/lib/types";
-import { NumericInput } from "./NumericInput";
+import { NumericControl, NumericInput, NumericScrubArea } from "./NumericInput";
 import Slider from "./Slider";
 
 interface GradientEditorProps {
@@ -148,6 +148,16 @@ export default function GradientEditor({
     [config, selectedStopId, onChange, onCommit],
   );
 
+  const previewStop = useCallback(
+    (stopId: string, updates: Partial<GradientStop>) => {
+      const newStops = config.stops.map((s) =>
+        s.id === stopId ? { ...s, ...updates } : s,
+      );
+      onChange({ ...config, stops: newStops });
+    },
+    [config, onChange],
+  );
+
   const updateStop = useCallback(
     (stopId: string, updates: Partial<GradientStop>) => {
       const newStops = config.stops.map((s) =>
@@ -261,7 +271,8 @@ export default function GradientEditor({
             size="icon"
             className="w-6 h-6"
             onClick={addStop}
-            title="Add stop"
+            aria-label="Add stop"
+            data-tooltip=""
           >
             <Plus className="w-3.5 h-3.5" />
           </Button>
@@ -279,19 +290,25 @@ export default function GradientEditor({
               onFocusCapture={() => setSelectedStopId(stop.id)}
               onPointerDown={() => setSelectedStopId(stop.id)}
             >
-              <div className="flex items-center gap-0 bg-secondary/50 border border-border/50 rounded overflow-hidden w-[42px] flex-shrink-0">
-                <NumericInput
-                  label="Stop position"
-                  value={stop.position}
-                  min={0}
-                  max={100}
-                  onCommit={(position) => updateStop(stop.id, { position })}
-                  className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
-                />
-                <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
-                  %
-                </span>
-              </div>
+              <NumericControl
+                value={stop.position}
+                min={0}
+                max={100}
+                onPreview={(position) => previewStop(stop.id, { position })}
+                onCommit={(position) => updateStop(stop.id, { position })}
+              >
+                <div className="flex items-center gap-0 bg-secondary/50 border border-border/50 rounded overflow-hidden w-[42px] flex-shrink-0">
+                  <NumericInput
+                    label="Stop position"
+                    className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
+                  />
+                  <NumericScrubArea asChild>
+                    <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
+                      %
+                    </span>
+                  </NumericScrubArea>
+                </div>
+              </NumericControl>
 
               <div className="flex items-center gap-0 bg-secondary/50 border border-border/50 rounded overflow-hidden flex-1 min-w-0 h-7">
                 <div className="relative flex-shrink-0 ml-1">
@@ -334,19 +351,25 @@ export default function GradientEditor({
 
                 <div className="w-px h-3 bg-border/50 mx-1" />
 
-                <div className="flex items-center flex-shrink-0">
-                  <NumericInput
-                    label="Stop opacity"
-                    value={stop.opacity}
-                    min={0}
-                    max={100}
-                    onCommit={(opacity) => updateStop(stop.id, { opacity })}
-                    className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
-                  />
-                  <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
-                    %
-                  </span>
-                </div>
+                <NumericControl
+                  value={stop.opacity}
+                  min={0}
+                  max={100}
+                  onPreview={(opacity) => previewStop(stop.id, { opacity })}
+                  onCommit={(opacity) => updateStop(stop.id, { opacity })}
+                >
+                  <div className="flex items-center flex-shrink-0">
+                    <NumericInput
+                      label="Stop opacity"
+                      className="w-6 bg-transparent text-[11px] font-mono text-right py-0.5 outline-none text-foreground"
+                    />
+                    <NumericScrubArea asChild>
+                      <span className="text-[10px] text-muted-foreground pr-1 select-none font-mono">
+                        %
+                      </span>
+                    </NumericScrubArea>
+                  </div>
+                </NumericControl>
               </div>
 
               <Button
@@ -358,7 +381,8 @@ export default function GradientEditor({
                   deleteStop(stop.id);
                 }}
                 disabled={config.stops.length <= 2}
-                title="Remove stop"
+                aria-label="Remove stop"
+                data-tooltip=""
               >
                 <Minus className="w-3 h-3" />
               </Button>

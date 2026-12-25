@@ -44,7 +44,8 @@ export default function BorderControls({
                 }))
               }
               min={0}
-              max={20}
+              max={100}
+              inputMax={800}
               unit="px"
             />
             <ColorSwatch
@@ -67,7 +68,8 @@ export default function BorderControls({
                 commit((prev) => ({ ...prev, borderRadius: v }))
               }
               min={0}
-              max={40}
+              max={120}
+              inputMax={400}
               unit="px"
             />
           </div>

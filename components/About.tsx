@@ -18,7 +18,8 @@ export default function About() {
         <Button
           variant="ghost"
           className="text-muted-foreground hover:text-foreground hover:bg-accent px-1 sm:px-2"
-          title="About"
+          aria-label="About"
+          data-tooltip=""
         >
           <Info className="w-4 h-4" />
         </Button>

@@ -30,6 +30,7 @@ type DeviceFinish =
   | "desert-titanium"
   | "gold"
   | "deep-purple"
+  | "burgundy"
   | "sierra-blue"
   | "alpine-green"
   | "ultramarine"
@@ -146,6 +147,7 @@ interface EditorState {
   frameDarkMode: boolean;
   deviceFinish: DeviceFinish;
   deviceOrientation: DeviceOrientation;
+  watchBand: "open" | "closed";
   laptopScreenTilt: number;
   laptopLidRotation: number;
   laptopTiltTarget: "keyboard" | "lid";

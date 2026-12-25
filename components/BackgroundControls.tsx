@@ -211,7 +211,6 @@ export default function BackgroundControls({
             type="button"
             onClick={applyTransparent}
             className="flex flex-col items-center gap-1 md:gap-1.5 group"
-            title="Transparent"
           >
             <div
               className={`w-full rounded-md transition-all ${
