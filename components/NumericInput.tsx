@@ -212,14 +212,6 @@ function useNumericController({
       if (draftRef.current === null) originalRef.current = valueRef.current;
       draftRef.current = raw;
       setDraft(raw);
-      const next = Number.parseFloat(raw);
-      if (Number.isFinite(next) && next >= cfg.min && next <= cfg.max) {
-        const rounded = clamp(roundTo(next, cfg.precision), cfg.min, cfg.max);
-        if (rounded !== valueRef.current) {
-          valueRef.current = rounded;
-          cfg.onPreview?.(rounded);
-        }
-      }
     },
     [flushWheel],
   );
